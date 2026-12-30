@@ -17,15 +17,15 @@ async function setupPush(){
   const box=$('#push');if(!box)return;
   if(!canPush()){box.innerHTML='<p class="sub">通知を受けるには、ホーム画面に追加したアプリから開いてください（iPhone・iPadはiOS 16.4以上）。</p>';return}
   const reg=await navigator.serviceWorker.ready, cur=await reg.pushManager.getSubscription();
-  if(cur&&Notification.permission==='granted'){check(await db.rpc('save_push',{s:cur.toJSON()}));box.innerHTML='<p class="sub">🔔 メッセージの通知はオンです</p>';return}
+  if(cur&&Notification.permission==='granted'){check(await db.rpc('save_push',{s:cur.toJSON()}));box.innerHTML=`<p class="sub">${ic('bell')}メッセージの通知はオンです</p>`;return}
   const r=await db.functions.invoke('notify',{body:{}});
   if(r.error||!r.data?.publicKey){box.innerHTML='<p class="sub">通知はまだ準備中です。</p>';return}
   vapid=r.data.publicKey;
-  box.innerHTML='<button class="wide pri" id="pushOn">🔔 通知をオンにする</button>';
+  box.innerHTML=`<button class="wide pri" id="pushOn">${ic('bell')}通知をオンにする</button>`;
   $('#pushOn').onclick=async()=>{try{
     if(await Notification.requestPermission()!=='granted')return toast('通知が許可されませんでした');
     const s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlKey(vapid)});
-    check(await db.rpc('save_push',{s:s.toJSON()}));box.innerHTML='<p class="sub">🔔 メッセージの通知はオンです</p>';
+    check(await db.rpc('save_push',{s:s.toJSON()}));box.innerHTML=`<p class="sub">${ic('bell')}メッセージの通知はオンです</p>`;
   }catch(e){fail(e)}};
 }
 async function stopPush(){
@@ -44,7 +44,7 @@ function setUnread(by){
   const span=$('[data-tab=friend] span');
   if(span){span.querySelector('.dot')?.remove();if(n)span.insertAdjacentHTML('beforeend',`<em class="dot">${n}</em>`)}
   (n?navigator.setAppBadge?.(n):navigator.clearAppBadge?.())?.catch(()=>{});
-  if(up&&!$('#msgs'))toast('💬 新しいメッセージがあります');
+  if(up&&!$('#msgs'))toast('新しいメッセージがあります');
 }
 async function checkUnread(){
   if(!me||document.hidden)return;
@@ -106,9 +106,9 @@ window.loadFriends=async()=>{
     const rows=people.map(p=>({...p,s:stats.find(s=>s.user_id===p.id)||{done_min:0,rate:0}})).sort((a,b)=>b.s.done_min-a.s.done_min);
     const box=$('#social');if(!box)return;
     box.className='';
-    box.innerHTML=`<h2>今週のランキング</h2>${rows.map((p,i)=>`<div class="card row"><b>${['🥇','🥈','🥉'][i]||i+1}</b>
+    box.innerHTML=`<h2>今週のランキング</h2>${rows.map((p,i)=>`<div class="card row"><b class="rank r${i+1}">${i+1}</b>
       <div class="grow"><b>${esc(p.name)}</b>${p.id===me.id?'（自分）':''}<div class="sub">${hm(p.s.done_min)}・達成度 ${p.s.rate}%</div></div>
-      ${p.id===me.id?'':`<button data-chat="${p.id}">💬${unreadBy[p.id]?`<em class="dot in">${unreadBy[p.id]}</em>`:''}</button>`}</div>`).join('')}
+      ${p.id===me.id?'':`<button data-chat="${p.id}" aria-label="メッセージ">${ICON.chat}${unreadBy[p.id]?`<em class="dot in">${unreadBy[p.id]}</em>`:''}</button>`}</div>`).join('')}
       <div class="card"><div class="sub">あなたの招待コード（友達にだけ教えてね）</div><b style="font-size:22px">${esc(code)}</b>
       <label>友達の招待コード<input id="code" maxlength="8"></label><button class="wide pri" id="add">友達を追加</button></div>
       <div class="card" id="push"><p class="sub">通知を確認中…</p></div>
@@ -126,7 +126,7 @@ async function openChat(friend){
   const box=$('#social');if(!box)return;
   box.className='';
   box.innerHTML=`<div class="row"><button id="back">‹ 戻る</button><b class="grow">${esc(friend.name)}</b><button class="ghost" id="remove">友達を解除</button></div>
-   <div class="card chat" id="msgs"></div><form class="row" id="send"><label id="pick" style="margin:0;font-size:26px;cursor:pointer">📷<input type="file" id="photo" accept="image/*" hidden></label><input id="body" maxlength="500" placeholder="この問題どう解く？" required><button class="pri" style="white-space:nowrap">送信</button></form>`;
+   <div class="card chat" id="msgs"></div><form class="row" id="send"><label id="pick" class="iconbtn" aria-label="写真を送る">${ICON.camera}<input type="file" id="photo" accept="image/*" hidden></label><input id="body" maxlength="500" placeholder="この問題どう解く？" required><button class="pri" style="white-space:nowrap">送信</button></form>`;
   let last='';
   const load=async()=>{
     if(tab!=='friend'||!$('#msgs'))return clearInterval(timer);
@@ -139,7 +139,7 @@ async function openChat(friend){
       if(key===last)return;last=key;
       const need=list.filter(x=>x.image&&!urls[x.image]).map(x=>x.image);
       if(need.length){const r=check(await db.storage.from('chat').createSignedUrls(need,86400));r.forEach(u=>{if(u.signedUrl)urls[u.path]=u.signedUrl})}
-      m.innerHTML=list.map(x=>`<div class="msg ${x.sender===me.id?'me':''}">${x.image?`<img src="${esc(urls[x.image]||'')}" alt="写真">`:''}${x.image&&x.body==='📷 写真'?'':esc(x.body)}</div>`).join('')||'<p class="sub">わからない問題を聞いてみよう</p>';
+      m.innerHTML=list.map(x=>`<div class="msg ${x.sender===me.id?'me':''}">${x.image?`<img src="${esc(urls[x.image]||'')}" alt="写真">`:''}${x.image&&/^(📷 )?写真$/.test(x.body)?'':esc(x.body)}</div>`).join('')||'<p class="sub">わからない問題を聞いてみよう</p>';
       const bottom=()=>m.scrollTop=m.scrollHeight;bottom();
       m.querySelectorAll('img').forEach(i=>{i.onload=bottom;i.onclick=()=>{dlg.innerHTML=`<img src="${esc(i.src)}" style="width:100%"><button class="wide">閉じる</button>`;dlg.querySelector('button').onclick=()=>dlg.close();dlg.showModal()}});
     }catch(e){fail(e)}
@@ -156,7 +156,7 @@ async function openChat(friend){
       toast('送信中…');
       const path=`${me.id}/${friend.id}/${uid()}.jpg`;
       check(await db.storage.from('chat').upload(path,await shrink(file),{contentType:'image/jpeg'}));
-      check(await db.from('messages').insert({sender:me.id,receiver:friend.id,body:'📷 写真',image:path}));
+      check(await db.from('messages').insert({sender:me.id,receiver:friend.id,body:'写真',image:path}));
       toast('写真を送りました');notify();load();
     }catch(err){fail(err)}
   };

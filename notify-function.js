@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
     const { data: profile } = await db.from("profiles").select("name").eq("id", me).maybeSingle();
     const { data: subs } = await db.from("push_subs").select("*").eq("user_id", receiver);
     webpush.setVapidDetails("https://chenpian259-ship-it.github.io/Study-yo-/", k.public_key, k.private_key);
-    const payload = JSON.stringify({ title: profile?.name || "スタプラ", body: msg.body.slice(0, 80) });
+    const payload = JSON.stringify({ title: profile?.name || "Study yoooo!", body: msg.body.slice(0, 80) });
     let sent = 0;
     for (const s of subs || []) {
       if (!allowed(s.endpoint)) continue;
