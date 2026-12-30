@@ -33,3 +33,6 @@
 2. Edge Functions → Deploy a new function → Via Editor で、名前を `notify` にして `notify-function.js` を貼って Deploy
 3. その関数の設定で「Verify JWT with legacy secret」をオフにする（本人確認はコード内でしています）
 4. アプリをホーム画面に追加して開き、「友達」→「通知をオンにする」
+
+## 5. 「勉強中」表示
+SQL Editor で `update2.sql` を実行

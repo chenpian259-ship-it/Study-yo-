@@ -11,7 +11,7 @@ const hm=m=>m>=60?`${Math.floor(m/60)}時間${m%60?m%60+'分':''}`:`${m}分`;
 
 const initial=()=>({updatedAt:0,
   subjects:[['国語','#ef4444'],['数学','#3b82f6'],['英語','#8b5cf6'],['理科','#10b981'],['社会','#f59e0b']].map(([name,color],i)=>({id:'s'+i,name,color})),
-  books:[],plan:[],extra:[],log:{},exams:[],todos:[]});
+  books:[],plan:[],extra:[],log:{},exams:[],todos:[],decks:[],theme:'',shareStudy:true});
 let S=initial();
 try{S={...S,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
 function save(){S.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('保存できませんでした')}window.onSaved?.()}
@@ -81,12 +81,18 @@ const ICON={
   record:svg('<path d="M4 20h16"/><path d="M7 16v-5M12 16V5M17 16v-8"/>'),
   friend:svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.500 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.400 0 4 2 4 4.500"/>'),
   gear:svg('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>')};
-const TABS=[['today','今日'],['week','週間'],['exam','テスト'],['record','記録'],['friend','友達']];
+ICON.chat2=ICON.chat;
+const TABS=[['today','今日'],['week','週間'],['exam','テスト'],['record','記録'],['friend','友達'],['chat','チャット']];
+function applyTheme(){
+  const r=document.documentElement.style;S.theme?r.setProperty('--accent',S.theme):r.removeProperty('--accent');
+  document.querySelector('meta[name=theme-color]').content=S.theme||'#4f46e5';
+}
 function render(){
-  $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><span>${ICON[k]}${k==='friend'&&window.unreadCount?`<em class="dot">${window.unreadCount}</em>`:''}</span>${n}</button>`).join('');
+  applyTheme();
+  $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><span>${ICON[k]}${k==='chat'&&window.unreadCount?`<em class="dot">${window.unreadCount}</em>`:''}</span>${n}</button>`).join('');
   $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[1]}</h1><button class="iconbtn" data-act="settings" aria-label="設定">${ICON.gear}</button>`;
   $('#view').innerHTML=VIEWS[tab]();
-  if(tab==='friend')window.loadFriends?.();
+  if(tab==='friend'||tab==='chat')window.loadFriends?.();
 }
 
 function taskCard(t,date,editable){
@@ -126,6 +132,8 @@ week(){
   <button class="wide pri" data-act="addPlan">${ic('plus')}${DAYS[weekDay]}曜日の予定を追加</button>`;
 },
 exam(){
+  const seg=`<div class="days"><button data-act="segExam" class="${examSeg==='exam'?'on':''}">テスト</button><button data-act="segCard" class="${examSeg==='card'?'on':''}">暗記カード</button></div>`;
+  if(examSeg==='card')return seg+deckView();
   const d=today();
   const card=e=>{
     const sc=e.scores||[],sum=sc.reduce((a,x)=>a+x.score,0),max=sc.reduce((a,x)=>a+x.max,0);
@@ -136,7 +144,7 @@ exam(){
   };
   const up=S.exams.filter(e=>e.date>=d).sort((a,b)=>a.date.localeCompare(b.date));
   const past=S.exams.filter(e=>e.date<d).sort((a,b)=>b.date.localeCompare(a.date));
-  return `<button class="wide pri" data-act="addExam">${ic('plus')}テスト・模試を追加</button>
+  return seg+`<button class="wide pri" data-act="addExam">${ic('plus')}テスト・模試を追加</button>
   <h2>これから</h2>${up.map(card).join('')||'<div class="card sub">予定はありません</div>'}
   <h2>終わったテスト（押すと点数を入力）</h2>${past.map(card).join('')||'<div class="card sub">まだありません</div>'}`;
 },
@@ -155,7 +163,8 @@ record(){
   <h2>バッジ</h2><div class="badges">${badges().map(([i,n,on])=>`<div class="card badge ${on?'':'off'}"><span>${ICON[i]}</span>${n}</div>`).join('')}</div>
   <h2>成績の推移（得点率）</h2>${by||'<div class="card sub">テストの点数を入れると表示されます</div>'}`;
 },
-friend(){return window.friendView?window.friendView():''}
+friend(){return window.friendView?window.friendView():''},
+chat(){return window.friendView?window.friendView():''}
 };
 
 /* ---- 入力画面 ---- */
@@ -215,9 +224,57 @@ function examForm(old){
 
 function settings(){
   form('設定',`<label>教科</label>${S.subjects.map(s=>`<div class="row" style="margin-top:6px"><input type="color" data-c="${s.id}" value="${s.color}" style="width:52px;height:42px;padding:2px"><input data-n="${s.id}" value="${esc(s.name)}" maxlength="20"></div>`).join('')}
-  <label>教科を追加<input name="new" maxlength="20" placeholder="例：情報"></label>`,
+  <label>教科を追加<input name="new" maxlength="20" placeholder="例：情報"></label>
+  <label>テーマカラー</label><div class="swatches">${THEMES.map(([c,n])=>`<input type="radio" name="theme" value="${c}" aria-label="${n}" style="--s:${c||'#4f46e5'}" ${(S.theme||'')===c?'checked':''}>`).join('')}</div>
+  <label class="row" style="color:inherit"><input type="checkbox" name="share" style="width:22px;height:22px" ${S.shareStudy!==false?'checked':''}> タイマー中は友達に「勉強中」と表示</label>`,
   (f)=>{S.subjects.forEach(s=>{s.name=dlg.querySelector(`[data-n=${s.id}]`).value.trim()||s.name;s.color=dlg.querySelector(`[data-c=${s.id}]`).value});
+    S.theme=f.get('theme')||'';S.shareStudy=!!f.get('share');window.onTimer?.();
     const n=f.get('new').trim();if(n)S.subjects.push({id:uid(),name:n,color:'#ec4899'})});
+}
+
+const THEMES=[['','インディゴ'],['#2563eb','青'],['#0f766e','青緑'],['#15803d','緑'],['#db2777','ピンク'],['#dc2626','赤'],['#c2410c','オレンジ'],['#7c3aed','紫'],['#64748b','グレー']];
+
+/* ---- 暗記カード ---- */
+let examSeg='exam',openDeck=null;
+function deckView(){
+  const k=S.decks.find(x=>x.id===openDeck);
+  if(!k)return `<button class="wide pri" data-act="addDeck">${ic('plus')}カードの束を作る</button>`+(S.decks.map(x=>{const s=subj(x.subject);
+    return `<div class="card task row" style="--c:${esc(s.color)}" data-act="openDeck" data-id="${x.id}"><div class="grow"><b>${esc(x.name)}</b><div class="sub">${esc(s.name)} ・ ${x.cards.length}枚 ・ 覚えた ${x.cards.filter(c=>c.ok).length}枚</div></div><span class="sub">開く ›</span></div>`}).join('')||'<div class="card sub">英単語や用語の束を作って覚えよう</div>');
+  const left=k.cards.filter(c=>!c.ok).length;
+  return `<div class="row"><button data-act="closeDeck">‹ 一覧</button><b class="grow">${esc(k.name)}</b><button class="ghost" data-act="editDeck">編集</button></div>
+  <div class="row"><button class="wide pri" data-act="studyLeft" ${left?'':'disabled'}>まだの${left}枚を学習</button><button class="wide" data-act="studyAll" ${k.cards.length?'':'disabled'}>全部</button></div>
+  <button class="wide" data-act="addCard">${ic('plus')}カードを追加</button>
+  ${k.cards.map(c=>`<div class="card row" data-act="editCard" data-id="${c.id}"><div class="grow"><b>${esc(c.q)}</b><div class="sub">${esc(c.a)}</div></div>${c.ok?`<span class="tag">覚えた</span>`:''}</div>`).join('')}`;
+}
+function deckForm(old){
+  const k=old||{name:'',subject:S.subjects[0]?.id};
+  form(old?'束を編集':'カードの束を作る',`<label>名前<input name="name" value="${esc(k.name)}" required maxlength="40" placeholder="例：英単語 Unit1"></label><label>教科<select name="subject">${subjectOptions(k.subject)}</select></label>`,
+  f=>{const v={name:f.get('name').trim(),subject:f.get('subject')};if(old)Object.assign(old,v);else{const id=uid();S.decks.push({id,cards:[],...v});openDeck=id}},
+  old&&(()=>{S.decks=S.decks.filter(x=>x!==old);openDeck=null}));
+}
+function cardForm(old){
+  const k=S.decks.find(x=>x.id===openDeck);if(!k)return;
+  const c=old||{q:'',a:''};
+  form(old?'カードを編集':'カードを追加',`<label>表（問題）<textarea name="q" rows="2" required maxlength="200">${esc(c.q)}</textarea></label><label>裏（答え）<textarea name="a" rows="2" required maxlength="300">${esc(c.a)}</textarea></label>
+  ${old?'':'<label class="row"><input type="checkbox" name="more" style="width:22px;height:22px" checked> 保存して続けて追加</label>'}`,
+  f=>{const v={q:f.get('q').trim(),a:f.get('a').trim()};if(old)Object.assign(old,v);else{k.cards.push({id:uid(),ok:false,...v});if(f.get('more'))setTimeout(()=>cardForm(),50)}},
+  old&&(()=>{k.cards=k.cards.filter(x=>x!==old)}));
+}
+function study(all){
+  const k=S.decks.find(x=>x.id===openDeck);if(!k)return;
+  const list=k.cards.filter(c=>all||!c.ok).sort(()=>Math.random()-.5);if(!list.length)return;
+  let i=0,back=false,good=0;
+  const el=document.createElement('div');el.id='study';el.className='overlay';document.body.append(el);
+  const draw=()=>{const c=list[i];
+    el.innerHTML=c?`<div class="sub">${i+1} / ${list.length}</div><button class="flash ${back?'back':''}" data-s="flip">${esc(back?c.a:c.q)}</button>
+      <div class="sub">${back?'答え':'タップで答えを見る'}</div><div class="row">${back?'<button data-s="ng">まだ</button><button class="pri" data-s="ok">覚えた</button>':''}<button class="ghost" data-s="end">やめる</button></div>`
+      :`<h2>おつかれさま！</h2><p>${list.length}枚中 ${good}枚 覚えた</p><button class="pri" data-s="end">閉じる</button>`};
+  el.onclick=e=>{const a=e.target.closest('[data-s]')?.dataset.s;if(!a)return;
+    if(a==='flip')back=!back;
+    if(a==='ok'||a==='ng'){list[i].ok=a==='ok';if(a==='ok')good++;i++;back=false;save();if(i===list.length&&good===list.length)confetti()}
+    if(a==='end'){el.remove();return render()}
+    draw()};
+  draw();
 }
 
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)}
@@ -244,6 +301,16 @@ document.addEventListener('click',ev=>{
     case'addExam':examForm();break;
     case'editExam':examForm(S.exams.find(x=>x.id===id));break;
     case'settings':settings();break;
+    case'segExam':examSeg='exam';render();break;
+    case'segCard':examSeg='card';render();break;
+    case'addDeck':deckForm();break;
+    case'openDeck':openDeck=id;render();break;
+    case'closeDeck':openDeck=null;render();break;
+    case'editDeck':deckForm(S.decks.find(x=>x.id===openDeck));break;
+    case'addCard':cardForm();break;
+    case'editCard':cardForm(S.decks.find(x=>x.id===openDeck)?.cards.find(c=>c.id===id));break;
+    case'studyLeft':study(false);break;
+    case'studyAll':study(true);break;
   }
 });
 function todoForm(old){
@@ -259,7 +326,7 @@ const TKEY='stapla-timer';
 let T=null;try{T=JSON.parse(localStorage.getItem(TKEY))}catch(e){}
 const saveT=()=>{try{T?localStorage.setItem(TKEY,JSON.stringify(T)):localStorage.removeItem(TKEY)}catch(e){}};
 const elapsed=()=>Math.floor((T.acc+(T.since?Date.now()-T.since:0))/1000);
-function startTimer(o){if(T)return toast('タイマーはすでに動いています');T={...o,date:today(),acc:0,since:Date.now()};saveT();drawTimer()}
+function startTimer(o){if(T)return toast('タイマーはすでに動いています');T={...o,date:today(),acc:0,since:Date.now()};saveT();drawTimer();window.onTimer?.()}
 function drawTimer(){
   let el=$('#timer');
   if(!T){el?.remove();return}
@@ -281,17 +348,17 @@ function endTimer(){
   const log=S.log[T.date]||={},task=T.taskId&&tasksOn(T.date).find(x=>x.id===T.taskId);
   if(task&&!(task.id in log)&&partialMin(T.date,task.id)+m>=task.min)log[task.id]=m;
   else log[`p:${T.taskId||'@'+T.subject}:${uid()}`]=m;
-  T=null;saveT();save();drawTimer();render();toast(`${hm(m)}を記録しました！`);
+  T=null;saveT();save();drawTimer();render();window.onTimer?.();toast(`${hm(m)}を記録しました！`);
 }
 document.addEventListener('click',e=>{
   const k=e.target.closest('[data-t]')?.dataset.t;if(!k||!T)return;
-  if(k==='pause'){if(T.since){T.acc+=Date.now()-T.since;T.since=null}else T.since=Date.now();saveT();drawTimer()}
+  if(k==='pause'){if(T.since){T.acc+=Date.now()-T.since;T.since=null}else T.since=Date.now();saveT();drawTimer();window.onTimer?.()}
   if(k==='end')endTimer();
-  if(k==='quit'&&confirm('記録せずにやめますか？')){T=null;saveT();drawTimer()}
+  if(k==='quit'&&confirm('記録せずにやめますか？')){T=null;saveT();drawTimer();window.onTimer?.()}
 });
 let shown=-1;setInterval(()=>{if(T&&T.since&&elapsed()!==shown){shown=elapsed();drawTimer()}},250);
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dlg.open&&!$('#msgs'))render()});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='open-friend'){tab='friend';render()}});
+navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='open-friend'){tab='chat';render()}});
 render();drawTimer();

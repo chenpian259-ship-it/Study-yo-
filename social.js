@@ -7,7 +7,7 @@ let db=null,me=null,chatWith=null,timer=null,pushTimer=null,ready=false;
 const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1));
 let authError=q.get('error_description')||h.get('error_description')||q.get('error')||h.get('error')||'';
 const back=h.has('access_token')?'token':q.has('code')?'code':authError?'error':'なし';
-if(back!=='なし'||q.get('open')==='friend')tab='friend';
+if(back!=='なし'||q.get('open')==='friend')tab=back!=='なし'?'friend':'chat';
 
 /* ---- 通知 ---- */
 let vapid=null;
@@ -41,7 +41,7 @@ let unreadBy={};
 function setUnread(by){
   unreadBy=by;const n=Object.values(by).reduce((a,b)=>a+b,0),up=n>(window.unreadCount||0);
   window.unreadCount=n;
-  const span=$('[data-tab=friend] span');
+  const span=$('[data-tab=chat] span');
   if(span){span.querySelector('.dot')?.remove();if(n)span.insertAdjacentHTML('beforeend',`<em class="dot">${n}</em>`)}
   (n?navigator.setAppBadge?.(n):navigator.clearAppBadge?.())?.catch(()=>{});
   if(up&&!$('#msgs'))toast('新しいメッセージがあります');
@@ -89,37 +89,71 @@ async function pushStats(){
 }
 window.onSaved=()=>{clearTimeout(pushTimer);pushTimer=setTimeout(()=>pushStats().catch(fail),1500)};
 
+/* ---- 勉強中の表示（タイマーが動いている間だけ） ---- */
+window.onTimer=async()=>{
+  if(!me)return;
+  try{
+    if(T&&T.since&&S.shareStudy!==false){
+      const left=Math.max(0,T.min*60-elapsed());
+      check(await db.from('study_status').upsert({user_id:me.id,subject:subj(T.subject).name,until:new Date(Date.now()+(left+300)*1000).toISOString()}));
+    }else check(await db.from('study_status').delete().eq('user_id',me.id));
+  }catch(e){console.error(e)}
+};
+setInterval(()=>{if(T&&T.since)window.onTimer()},60000);
+
+async function friendList(){
+  const links=check(await db.from('friendships').select('friend_id').eq('user_id',me.id));
+  const ids=[me.id,...links.map(x=>x.friend_id)];
+  const people=check(await db.from('profiles').select('*').in('id',ids));
+  return {ids,people};
+}
+
 window.loadFriends=async()=>{
   clearInterval(timer);
   if(!db)return;
   const login=$('#login');
   if(login){login.onclick=async()=>{const{error}=await db.auth.signInWithOAuth({provider:'custom:line',options:{redirectTo:location.origin+location.pathname,scopes:'openid profile'}});if(error){authError=error.message;render()}};return}
   if(!me||!ready)return;
-  if(chatWith)return openChat(chatWith);
   try{
+    if(tab==='chat')return await(chatWith?openChat(chatWith):loadChats());
     await pushStats();
     const code=check(await db.rpc('my_invite_code'));
-    const links=check(await db.from('friendships').select('friend_id').eq('user_id',me.id));
-    const ids=[me.id,...links.map(x=>x.friend_id)];
-    const people=check(await db.from('profiles').select('*').in('id',ids));
+    const{ids,people}=await friendList();
     const stats=check(await db.from('weekly_stats').select('*').in('user_id',ids).eq('week_start',weekStart()));
-    const rows=people.map(p=>({...p,s:stats.find(s=>s.user_id===p.id)||{done_min:0,rate:0}})).sort((a,b)=>b.s.done_min-a.s.done_min);
-    const box=$('#social');if(!box)return;
+    /* update2.sql を実行する前はこの表がないので、空として扱う */
+    const now=(await db.from('study_status').select('*').in('user_id',ids).gt('until',new Date().toISOString())).data||[];
+    const rows=people.map(p=>({...p,s:stats.find(s=>s.user_id===p.id)||{done_min:0,rate:0},now:now.find(n=>n.user_id===p.id)})).sort((a,b)=>b.s.done_min-a.s.done_min);
+    const box=$('#social');if(!box||tab!=='friend')return;
     box.className='';
-    box.innerHTML=`<h2>今週のランキング</h2>${rows.map((p,i)=>`<div class="card row"><b class="rank r${i+1}">${i+1}</b>
-      <div class="grow"><b>${esc(p.name)}</b>${p.id===me.id?'（自分）':''}<div class="sub">${hm(p.s.done_min)}・達成度 ${p.s.rate}%</div></div>
-      ${p.id===me.id?'':`<button data-chat="${p.id}" aria-label="メッセージ">${ICON.chat}${unreadBy[p.id]?`<em class="dot in">${unreadBy[p.id]}</em>`:''}</button>`}</div>`).join('')}
+    const studying=rows.filter(p=>p.now&&p.id!==me.id).length;
+    box.innerHTML=`<div class="card">${studying?`<b class="live">いま${studying}人が勉強中</b>`:'<span class="sub">いま勉強中の友達はいません</span>'}</div>
+      <h2>今週のランキング</h2>${rows.map((p,i)=>`<div class="card row"><b class="rank r${i+1}">${i+1}</b>
+      <div class="grow"><b>${esc(p.name)}</b>${p.id===me.id?'（自分）':''}<div class="sub">${hm(p.s.done_min)}・達成度 ${p.s.rate}%</div>${p.now?`<span class="live">勉強中・${esc(p.now.subject)}</span>`:''}</div>
+      ${p.id===me.id?'':`<button data-chat="${p.id}" aria-label="メッセージ">${ICON.chat}</button>`}</div>`).join('')}
       <div class="card"><div class="sub">あなたの招待コード（友達にだけ教えてね）</div><b style="font-size:22px">${esc(code)}</b>
       <label>友達の招待コード<input id="code" maxlength="8"></label><button class="wide pri" id="add">友達を追加</button></div>
-      <div class="card" id="push"><p class="sub">通知を確認中…</p></div>
       <button class="wide" id="logout">ログアウト</button>`;
-    setupPush().catch(e=>{console.error(e);const p=$('#push');if(p)p.innerHTML='<p class="sub">通知はまだ準備中です。</p>'});
-    box.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>openChat(rows.find(p=>p.id===b.dataset.chat)));
+    box.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>{chatWith=rows.find(p=>p.id===b.dataset.chat);tab='chat';render()});
     $('#add').onclick=async()=>{const{data,error}=await db.rpc('add_friend',{code:$('#code').value.trim().toUpperCase()});
       if(error)return fail(error);toast(data?'友達を追加しました':'コードが見つかりません');if(data)loadFriends()};
-    $('#logout').onclick=async()=>{await stopPush().catch(console.error);await db.auth.signOut();location.reload()};
+    $('#logout').onclick=async()=>{await db.from('study_status').delete().eq('user_id',me.id);await stopPush().catch(console.error);await db.auth.signOut();location.reload()};
+    timer=setInterval(()=>{if(tab==='friend'&&!document.hidden&&!$('#code')?.value&&document.activeElement?.id!=='code')loadFriends()},30000);
   }catch(e){fail(e)}
 };
+
+async function loadChats(){
+  const{people}=await friendList();
+  const msgs=check(await db.from('messages').select('*').or(`sender.eq.${me.id},receiver.eq.${me.id}`).order('created_at',{ascending:false}).limit(200));
+  const rows=people.filter(p=>p.id!==me.id).map(p=>({...p,last:msgs.find(m=>m.sender===p.id||m.receiver===p.id)}))
+    .sort((a,b)=>Date.parse(b.last?.created_at||0)-Date.parse(a.last?.created_at||0));
+  const box=$('#social');if(!box||tab!=='chat'||chatWith)return;
+  box.className='';
+  box.innerHTML=(rows.map(p=>`<div class="card row" data-open="${p.id}"><div class="avatar">${esc([...p.name][0]||'?')}</div><div class="grow"><b>${esc(p.name)}</b><div class="sub clip">${p.last?esc(p.last.body):'わからない問題を聞いてみよう'}</div></div>${unreadBy[p.id]?`<em class="dot in">${unreadBy[p.id]}</em>`:''}</div>`).join('')
+    ||'<div class="card sub">「友達」タブで招待コードを使って友達を追加すると、ここでチャットできます。</div>')+'<div class="card" id="push"><p class="sub">通知を確認中…</p></div>';
+  box.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>openChat(rows.find(p=>p.id===el.dataset.open)));
+  setupPush().catch(e=>{console.error(e);const p=$('#push');if(p)p.innerHTML='<p class="sub">通知はまだ準備中です。</p>'});
+  timer=setInterval(()=>{if(tab==='chat'&&!chatWith&&!document.hidden)loadChats().catch(console.error)},15000);
+}
 
 async function openChat(friend){
   clearInterval(timer);chatWith=friend;
@@ -129,7 +163,7 @@ async function openChat(friend){
    <div class="card chat" id="msgs"></div><form class="row" id="send"><label id="pick" class="iconbtn" aria-label="写真を送る">${ICON.camera}<input type="file" id="photo" accept="image/*" hidden></label><input id="body" maxlength="500" placeholder="この問題どう解く？" required><button class="pri" style="white-space:nowrap">送信</button></form>`;
   let last='';
   const load=async()=>{
-    if(tab!=='friend'||!$('#msgs'))return clearInterval(timer);
+    if(tab!=='chat'||!$('#msgs'))return clearInterval(timer);
     try{
       const list=check(await db.from('messages').select('*')
         .or(`and(sender.eq.${me.id},receiver.eq.${friend.id}),and(sender.eq.${friend.id},receiver.eq.${me.id})`)
@@ -174,7 +208,7 @@ async function onLogin(user){
   else if(other)S=initial();
   S.owner=me.id;ready=true;
   localStorage.setItem(KEY,JSON.stringify(S));
-  await pushStats();render();
+  await pushStats();render();window.onTimer();
   checkUnread().catch(console.error);setInterval(()=>checkUnread().catch(console.error),20000);
 }
 
