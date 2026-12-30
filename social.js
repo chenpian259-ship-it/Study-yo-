@@ -11,7 +11,7 @@ const errBox=()=>authError?`<div class="card" style="border:2px solid #ef4444"><
 
 window.friendView=()=>{
   if(!C.SUPABASE_URL)return '<div class="card"><b>友達機能は準備中です</b><p class="sub">LINEログインを使うには、README の手順で設定してください。予定や成績の機能は今のまま使えます。</p></div>';
-  if(!db)return '<div class="card sub">読み込み中…（オフラインでは使えません）</div>';
+  if(!db)return errBox()+'<div class="card sub">読み込み中…（オフラインでは使えません）</div>';
   if(!me)return errBox()+'<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button><p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
   return '<div id="social" class="card sub">読み込み中…</div>';
 };
