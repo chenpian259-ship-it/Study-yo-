@@ -36,3 +36,8 @@
 
 ## 5. 「勉強中」表示
 SQL Editor で `update2.sql` を実行
+
+## 6. アイコン・グループ・送信取り消し・既読・勉強時間の通知
+1. SQL Editor で `update3.sql` を実行
+2. Edge Function `notify` の中身を新しい `notify-function.js` に差し替えて Deploy
+3. 同じ関数の「Verify JWT with legacy secret」がオフになっていることを確認（オンだと時間の通知が届きません）

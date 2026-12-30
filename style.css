@@ -74,3 +74,11 @@ button:disabled{opacity:.45}
 #send #body{flex:1;min-width:0;border-radius:22px;padding:11px 16px}
 .sendbtn{width:44px;height:44px;border-radius:50%;padding:11px;flex:none}.sendbtn svg{width:22px;height:22px;display:block}
 #toast{z-index:7}
+/* アイコン・グループ・使い方 */
+img.avatar{object-fit:cover}.avatar svg{width:22px;height:22px}
+label.btn{margin:0;background:var(--line);border-radius:12px;padding:9px 14px;color:var(--text);font-size:15px;cursor:pointer}
+.pickrow{margin-top:8px;color:var(--text);font-size:15px}.pickrow input{width:22px;height:22px;flex:none}
+.said{min-width:0;flex:1}.said .line-row{margin:2px 0 0}.line-row>.avatar{align-self:flex-start;width:34px;height:34px}
+.line-row time{text-align:right}.line-row:not(.me) time{text-align:left}
+details{border-bottom:1px solid var(--line);padding:10px 0}summary{font-weight:700;cursor:pointer}details div{font-size:14px;margin-top:6px}details ol,#steps ol{padding-left:20px}
+button.warn{color:#ef4444}

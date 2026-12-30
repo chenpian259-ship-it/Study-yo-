@@ -11,7 +11,7 @@ const hm=m=>m>=60?`${Math.floor(m/60)}時間${m%60?m%60+'分':''}`:`${m}分`;
 
 const initial=()=>({updatedAt:0,
   subjects:[['国語','#ef4444'],['数学','#3b82f6'],['英語','#8b5cf6'],['理科','#10b981'],['社会','#f59e0b']].map(([name,color],i)=>({id:'s'+i,name,color})),
-  books:[],plan:[],extra:[],log:{},exams:[],todos:[],decks:[],theme:'',shareStudy:true});
+  books:[],plan:[],extra:[],log:{},exams:[],todos:[],decks:[],theme:'',shareStudy:true,remind:true});
 let S=initial();
 try{S={...S,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
 function save(){S.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('保存できませんでした')}window.onSaved?.()}
@@ -21,7 +21,7 @@ const subj=id=>S.subjects.find(s=>s.id===id)||{name:'その他',color:'#888'};
 /* その日の予定 = 曜日の繰り返し + その日だけの追加 */
 function tasksOn(date){
   const w=parse(date).getDay();
-  return [...S.plan.filter(p=>p.day===w&&p.from<=date&&(!p.to||date<p.to)),...S.extra.filter(e=>e.date===date)]
+  return [...S.plan.filter(p=>(p.day===w||p.day===-1)&&p.from<=date&&(!p.to||date<p.to)),...S.extra.filter(e=>e.date===date)]
     .sort((a,b)=>a.start.localeCompare(b.start));
 }
 const isDone=(date,id)=>S.log[date]?.[id]!==undefined;
@@ -75,6 +75,8 @@ const ICON={
   crown:svg('<path d="M4 18L3 7l5 4 4-6 4 6 5-4-1 11zM4 21h16"/>'),
   camera:svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'),chat:svg('<path d="M4 5h16v11H10l-5 4v-4H4z"/>'),
   send:svg('<path d="M4 12l16-8-6 17-3-7z"/><path d="M11 14l9-10"/>'),
+  help:svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>'),
+  group:svg('<circle cx="12" cy="8" r="3"/><circle cx="5" cy="10" r="2.2"/><circle cx="19" cy="10" r="2.2"/><path d="M7 19c0-3 2.2-5 5-5s5 2 5 5M2 18c0-2 1.3-3.5 3.5-3.5M22 18c0-2-1.3-3.5-3.5-3.5"/>'),
   bell:svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
   today:svg('<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M9.5 14.5l2 2 3.5-3.5"/>'),
   week:svg('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M8 14h2M14 14h2"/>'),
@@ -91,7 +93,7 @@ function applyTheme(){
 function render(){
   applyTheme();
   $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><span>${ICON[k]}${k==='chat'&&window.unreadCount?`<em class="dot">${window.unreadCount}</em>`:''}</span>${n}</button>`).join('');
-  $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[1]}</h1><button class="iconbtn" data-act="settings" aria-label="設定">${ICON.gear}</button>`;
+  $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[1]}</h1><div class="row"><button class="iconbtn" data-act="guide" aria-label="使い方">${ICON.help}</button><button class="iconbtn" data-act="settings" aria-label="設定">${ICON.gear}</button></div>`;
   $('#view').innerHTML=VIEWS[tab]();
   if(tab==='friend'||tab==='chat')window.loadFriends?.();
 }
@@ -100,7 +102,7 @@ function taskCard(t,date,editable){
   const s=subj(t.subject),done=date&&isDone(date,t.id);
   return `<div class="card task ${done?'done':''}" style="--c:${esc(s.color)}"><div class="row">
   <div class="grow" ${editable?`data-act="editTask" data-id="${t.id}"`:''}><div class="name"><b>${esc(s.name)}</b> ${esc(t.book)}</div>
-  <div class="sub">${esc(t.start)}〜 ・ ${hm(t.min)}${t.note?' ・ '+esc(t.note):''}${t.date?' ・ この日だけ':''}</div></div>
+  <div class="sub">${esc(t.start)}〜 ・ ${hm(t.min)}${t.note?' ・ '+esc(t.note):''}${t.date?' ・ この日だけ':t.day===-1?' ・ 毎日':''}</div></div>
   ${date&&!done?`<button class="play" data-act="timer" data-id="${t.id}" aria-label="タイマー開始">${ICON.play}</button>`:''}
   ${date?`<button class="chk" data-act="check" data-id="${t.id}" aria-label="完了">${ICON.check}</button>`:'<span class="sub">編集 ›</span>'}</div></div>`;
 }
@@ -126,11 +128,12 @@ today(){
 },
 week(){
   const d=addDays(weekStart(),(weekDay+6)%7);
-  const list=tasksOn(today()>d?addDays(d,7):d).filter(t=>!t.date);
-  return `<div class="days">${[1,2,3,4,5,6,0].map(i=>`<button data-day="${i}" class="${weekDay===i?'on':''}">${DAYS[i]}</button>`).join('')}</div>
-  <p class="sub">毎週${DAYS[weekDay]}曜日にくり返す予定です。合計 ${hm(list.reduce((a,x)=>a+x.min,0))}</p>
+  const list=weekDay<0?S.plan.filter(p=>p.day===-1&&!p.to).sort((a,b)=>a.start.localeCompare(b.start)):tasksOn(today()>d?addDays(d,7):d).filter(t=>!t.date);
+  const name=weekDay<0?'毎日':`${DAYS[weekDay]}曜日`;
+  return `<div class="days">${[-1,1,2,3,4,5,6,0].map(i=>`<button data-day="${i}" class="${weekDay===i?'on':''}">${i<0?'毎日':DAYS[i]}</button>`).join('')}</div>
+  <p class="sub">${weekDay<0?'毎日':'毎週'+name+'に'}くり返す予定です。合計 ${hm(list.reduce((a,x)=>a+x.min,0))}</p>
   ${list.map(t=>taskCard(t,null,true)).join('')}
-  <button class="wide pri" data-act="addPlan">${ic('plus')}${DAYS[weekDay]}曜日の予定を追加</button>`;
+  <button class="wide pri" data-act="addPlan">${ic('plus')}${name}の予定を追加</button>`;
 },
 exam(){
   const seg=`<div class="days"><button data-act="segExam" class="${examSeg==='exam'?'on':''}">テスト</button><button data-act="segCard" class="${examSeg==='card'?'on':''}">暗記カード</button></div>`;
@@ -184,7 +187,7 @@ const subjectOptions=sel=>S.subjects.map(s=>`<option value="${s.id}" ${s.id===se
 
 function taskForm(old,date){
   const t=old||{subject:S.subjects[0]?.id,book:'',start:'19:00',min:30,note:''};
-  form(old?'予定を編集':date?'今日だけの予定':`毎週${DAYS[weekDay]}曜日の予定`,
+  form(old?'予定を編集':date?'今日だけの予定':weekDay<0?'毎日の予定':`毎週${DAYS[weekDay]}曜日の予定`,
   `<label>教科<select name="subject">${subjectOptions(t.subject)}</select></label>
   <label>参考書・内容<input name="book" list="books" value="${esc(t.book)}" required maxlength="60"></label>
   <datalist id="books">${S.books.map(b=>`<option value="${esc(b)}">`).join('')}</datalist>
@@ -227,10 +230,13 @@ function settings(){
   form('設定',`<label>教科</label>${S.subjects.map(s=>`<div class="row" style="margin-top:6px"><input type="color" data-c="${s.id}" value="${s.color}" style="width:52px;height:42px;padding:2px"><input data-n="${s.id}" value="${esc(s.name)}" maxlength="20"></div>`).join('')}
   <label>教科を追加<input name="new" maxlength="20" placeholder="例：情報"></label>
   <label>テーマカラー</label><div class="swatches">${THEMES.map(([c,n])=>`<input type="radio" name="theme" value="${c}" aria-label="${n}" style="--s:${c||'#4f46e5'}" ${(S.theme||'')===c?'checked':''}>`).join('')}</div>
-  <label class="row" style="color:inherit"><input type="checkbox" name="share" style="width:22px;height:22px" ${S.shareStudy!==false?'checked':''}> タイマー中は友達に「勉強中」と表示</label>`,
+  <label class="row" style="color:inherit"><input type="checkbox" name="share" style="width:22px;height:22px" ${S.shareStudy!==false?'checked':''}> タイマー中は友達に「勉強中」と表示</label>
+  <label class="row" style="color:inherit"><input type="checkbox" name="remind" style="width:22px;height:22px" ${S.remind!==false?'checked':''}> 予定の開始時刻に通知する</label>
+  <div id="pushSet"></div>`,
   (f)=>{S.subjects.forEach(s=>{s.name=dlg.querySelector(`[data-n=${s.id}]`).value.trim()||s.name;s.color=dlg.querySelector(`[data-c=${s.id}]`).value});
-    S.theme=f.get('theme')||'';S.shareStudy=!!f.get('share');window.onTimer?.();
+    S.theme=f.get('theme')||'';S.shareStudy=!!f.get('share');S.remind=!!f.get('remind');window.onTimer?.();
     const n=f.get('new').trim();if(n)S.subjects.push({id:uid(),name:n,color:'#ec4899'})});
+  window.pushSetting?.($('#pushSet'));
 }
 
 const THEMES=[['','インディゴ'],['#2563eb','青'],['#0f766e','青緑'],['#15803d','緑'],['#db2777','ピンク'],['#dc2626','赤'],['#c2410c','オレンジ'],['#7c3aed','紫'],['#64748b','グレー']];
@@ -302,6 +308,7 @@ document.addEventListener('click',ev=>{
     case'addExam':examForm();break;
     case'editExam':examForm(S.exams.find(x=>x.id===id));break;
     case'settings':settings();break;
+    case'guide':guide();break;
     case'segExam':examSeg='exam';render();break;
     case'segCard':examSeg='card';render();break;
     case'addDeck':deckForm();break;
@@ -361,5 +368,58 @@ let shown=-1;setInterval(()=>{if(T&&T.since&&elapsed()!==shown){shown=elapsed();
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dlg.open&&!$('#msgs'))render()});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='open-friend'){tab='chat';render()}});
+navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='open-friend'){tab='chat';render()}if(e.data==='open-today'){tab='today';render()}});
+
+/* ---- アプリを開いている間の開始時刻のお知らせ ---- */
+const reminded=new Set();
+setInterval(()=>{
+  if(document.hidden||S.remind===false)return;
+  const d=today(),n=new Date(),now=`${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}`;
+  for(const t of tasksOn(d)){const k=d+t.id;if(t.start!==now||isDone(d,t.id)||reminded.has(k))continue;
+    reminded.add(k);toast(`勉強の時間：${subj(t.subject).name} ${t.book}`);navigator.vibrate?.(300)}
+},10000);
+
+/* ---- ホーム画面に追加 ---- */
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let installEvent=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
+function installSteps(){
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  return ios?'<ol><li>Safariの<b>共有ボタン</b>（四角と上向き矢印）を押す</li><li><b>ホーム画面に追加</b>を選ぶ</li><li>右上の<b>追加</b>を押す</li></ol>'
+    :'<ol><li>ブラウザの<b>メニュー</b>（︙）を開く</li><li><b>ホーム画面に追加</b>または<b>アプリをインストール</b>を選ぶ</li></ol>';
+}
+function askInstall(){
+  if(standalone()||dlg.open)return;
+  dlg.innerHTML=`<h2>ホーム画面にアプリを追加しますか？</h2><p class="sub">アイコンから開けるようになり、通知も受け取れます。追加したアプリでは、もう一度LINEでログインしてください。</p>
+   <div id="steps"></div><div class="row"><button class="wide" data-i="no">あとで</button><button class="wide pri" data-i="yes">追加する</button></div>`;
+  dlg.onclick=async e=>{const a=e.target.closest('[data-i]')?.dataset.i;if(!a)return;
+    if(a==='yes'){
+      if(installEvent){installEvent.prompt();installEvent=null}
+      else{$('#steps').innerHTML=installSteps();e.target.remove();dlg.querySelector('[data-i=no]').textContent='閉じる';return}
+    }
+    dlg.onclick=null;dlg.close()};
+  dlg.showModal();
+}
+
+/* ---- 使い方 ---- */
+function guide(){
+  const sec=[
+   ['予定を入れる','「週間」タブで曜日を選び、予定を追加します。一度入れると毎週自動で出ます。「毎日」を選ぶと全部の曜日に出ます。今日だけの予定は「今日」タブから。'],
+   ['勉強する・記録する','「今日」タブで、終わった予定は丸いチェックを押します。三角ボタンでタイマーが始まり、時間が記録されます。'],
+   ['テスト・暗記カード','「テスト」タブで定期試験・小テスト・模試の日を登録します。終わったら押して点数を入力。「暗記カード」で問題と答えを作って覚えられます。'],
+   ['記録を見る','「記録」タブで達成度、教科のバランス、成績の推移、バッジを確認できます。'],
+   ['友達','「友達」タブでLINEログインし、「LINEで招待する」か招待コードで友達を追加します。アイコンもここで変えられます。'],
+   ['チャットとグループ','「チャット」タブで友達とやり取りします。「グループを作る」で複数人のチャットも。自分のメッセージを押すと送信を取り消せます。相手が読むと「既読」が付きます。'],
+   ['通知','ホーム画面に追加したアプリで、歯車（設定）から通知をオンにします。予定の開始時刻とメッセージが届きます。通知にはLINEログインが必要です。'],
+   ['ホーム画面に追加',installSteps()]];
+  dlg.onclick=null;
+  dlg.innerHTML=`<h2>使い方</h2>${sec.map(([t,b])=>`<details><summary>${t}</summary><div>${b}</div></details>`).join('')}<button class="wide" id="gclose">閉じる</button>`;
+  dlg.querySelector('#gclose').onclick=()=>dlg.close();
+  dlg.open||dlg.showModal();
+}
+
 render();drawTimer();
+/* LINEの中で開いたときは、ホーム画面に追加できる外のブラウザに切り替える */
+if(/ Line\//.test(navigator.userAgent)&&!location.search.includes('openExternalBrowser')){
+  const u=new URL(location.href);u.searchParams.set('openExternalBrowser','1');location.replace(u);
+}else if(!standalone()&&!location.hash.includes('access_token'))setTimeout(askInstall,800);
