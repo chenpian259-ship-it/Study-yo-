@@ -45,7 +45,7 @@ async function setupPush(box){
 const pushFail=box=>e=>{console.error(e);if(box)box.innerHTML='<p class="sub">通知はまだ準備中です。</p>'};
 window.pushSetting=box=>{
   if(!box)return;
-  if(!me){box.innerHTML='<p class="sub">アプリを閉じていても通知を受け取るには、「友達」タブでLINEログインしてください。</p>';return}
+  if(!me){box.innerHTML='<p class="sub">アプリを閉じていても通知を受け取るには、「マイページ」タブでLINEログインしてください。</p>';return}
   setupPush(box).catch(pushFail(box));
 };
 async function stopPush(){
@@ -215,7 +215,7 @@ async function loadChats(){
   box.className='';
   box.innerHTML=(groups?`<button class="wide pri" id="newgroup">${ic('group')}グループを作る</button>`:'')
     +(rows.map(p=>`<div class="card row" data-open="${p.id}">${p.group?`<div class="avatar">${ICON.group}</div>`:av(p)}<div class="grow"><b>${esc(p.name)}</b><div class="sub clip">${p.last?esc(p.last.body):p.group?'最初のメッセージを送ろう':'わからない問題を聞いてみよう'}</div></div>${unreadBy[p.id]?`<em class="dot in">${unreadBy[p.id]}</em>`:''}</div>`).join('')
-    ||'<div class="card sub">「友達」タブで招待コードを使って友達を追加すると、ここでチャットできます。</div>')+'<div class="card" id="push"><p class="sub">通知を確認中…</p></div>';
+    ||'<div class="card sub">「マイページ」タブで招待コードを使って友達を追加すると、ここでチャットできます。</div>')+'<div class="card" id="push"><p class="sub">通知を確認中…</p></div>';
   box.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>openChat(rows.find(p=>p.id===el.dataset.open)));
   $('#newgroup')?.addEventListener('click',()=>groupForm(friends));
   setupPush($('#push')).catch(pushFail($('#push')));

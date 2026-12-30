@@ -85,7 +85,7 @@ const ICON={
   friend:svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.500 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.400 0 4 2 4 4.500"/>'),
   gear:svg('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>')};
 ICON.chat2=ICON.chat;
-const TABS=[['today','今日'],['week','週間'],['exam','テスト'],['record','記録'],['friend','友達'],['chat','チャット']];
+const TABS=[['today','今日'],['week','週間'],['exam','テスト'],['record','記録'],['friend','マイページ'],['chat','チャット']];
 function applyTheme(){
   const r=document.documentElement.style;S.theme?r.setProperty('--accent',S.theme):r.removeProperty('--accent');
   document.querySelector('meta[name=theme-color]').content=S.theme||'#4f46e5';
@@ -522,7 +522,7 @@ function guide(){
    ['勉強する・記録する','「今日」タブで、終わった予定は丸いチェックを押します。三角ボタンでタイマーが始まり、時間が記録されます。'],
    ['テスト・暗記カード','「テスト」タブで定期試験・小テスト・模試の日を登録します。終わったら押して点数を入力。「暗記カード」で問題と答えを作って覚えられます。'],
    ['記録を見る','「記録」タブで達成度、教科のバランス、成績の推移、バッジを確認できます。'],
-   ['友達','「友達」タブでLINEログインし、「LINEで招待する」か招待コードで友達を追加します。アイコンもここで変えられます。'],
+   ['マイページ','「マイページ」タブでLINEログインし、「LINEで招待する」か招待コードで友達を追加します。アイコンもここで変えられます。'],
    ['チャットとグループ','「チャット」タブで友達とやり取りします。「グループを作る」で複数人のチャットも。自分のメッセージを押すと送信を取り消せます。相手が読むと「既読」が付きます。'],
    ['通知','ホーム画面に追加したアプリで、歯車（設定）から通知をオンにします。予定の開始時刻とメッセージが届きます。通知にはLINEログインが必要です。'],
    ['ホーム画面に追加',installSteps()]];
