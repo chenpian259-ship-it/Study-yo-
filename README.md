@@ -1,0 +1,29 @@
+# スタプラ（勉強スケジュール管理アプリ）
+
+## 1. 公開する（GitHub Pages）
+1. このフォルダの中のファイルを全部、リポジトリの一番上に置く
+2. Settings → Pages → Branch を `main` / `(root)` にして Save
+3. 数分後に出る `https://ユーザー名.github.io/リポジトリ名/` を開く
+
+## 2. アプリとして入れる（アイコン付き）
+- iPhone: SafariでURLを開く → 共有 → 「ホーム画面に追加」
+- Android: ブラウザのメニュー → 「アプリをインストール」または「ホーム画面に追加」
+
+ここまでで、予定・テスト・成績・達成度は使えます（データはその端末に保存）。
+
+## 3. LINEログイン・友達・メッセージ
+1. [LINE Developers](https://developers.line.biz/) で「LINEログイン」チャネル（ウェブアプリ）を作る
+2. [Supabase](https://supabase.com/) でプロジェクトを作り、SQL Editor で `supabase.sql` を実行
+3. Supabase の Authentication で Custom Provider を追加
+   - 種類は **OAuth2（手動設定）**。OIDC自動設定は、LINEのWebログインの署名方式(HS256)のため失敗します
+   - Identifier: `custom:line`
+   - Client ID / Secret: LINEのチャネルID / チャネルシークレット
+   - Authorization URL: `https://access.line.me/oauth2/v2.1/authorize`
+   - Token URL: `https://api.line.me/oauth2/v2.1/token`
+   - Userinfo URL: `https://api.line.me/oauth2/v2.1/userinfo`
+   - Scopes: `openid profile`、「メールなしを許可」をオン
+4. LINE側の「コールバックURL」に Supabase の画面に出る Callback URL を登録し、チャネルを「公開」にする
+5. Supabase の URL Configuration で、Site URL と Redirect URLs にアプリのURLを登録
+6. `config.js` に Project URL と anon(publishable) キーを入れる
+
+※チャネルシークレットと Supabase の secret キーは、GitHubに書かないこと。
