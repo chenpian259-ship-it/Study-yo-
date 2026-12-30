@@ -11,7 +11,7 @@ const hm=m=>m>=60?`${Math.floor(m/60)}時間${m%60?m%60+'分':''}`:`${m}分`;
 
 const initial=()=>({updatedAt:0,
   subjects:[['国語','#ef4444'],['数学','#3b82f6'],['英語','#8b5cf6'],['理科','#10b981'],['社会','#f59e0b']].map(([name,color],i)=>({id:'s'+i,name,color})),
-  books:[],plan:[],extra:[],log:{},exams:[]});
+  books:[],plan:[],extra:[],log:{},exams:[],todos:[]});
 let S=initial();
 try{S={...S,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
 function save(){S.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('保存できませんでした')}window.onSaved?.()}
@@ -24,7 +24,16 @@ function tasksOn(date){
   return [...S.plan.filter(p=>p.day===w&&p.from<=date&&(!p.to||date<p.to)),...S.extra.filter(e=>e.date===date)]
     .sort((a,b)=>a.start.localeCompare(b.start));
 }
-const isDone=(date,id)=>!!S.log[date]?.[id];
+const isDone=(date,id)=>S.log[date]?.[id]!==undefined;
+/* ログのキー: 予定ID（完了） / p:予定ID:乱数（途中まで） / p:@教科ID:乱数（自由タイマー） */
+const partialMin=(date,id)=>Object.entries(S.log[date]||{}).filter(([k])=>k.startsWith(`p:${id}:`)).reduce((a,[,v])=>a+v,0);
+function subjectMinutes(from){
+  const map=new Map([...S.plan,...S.extra].map(t=>[t.id,t.subject])),out={};
+  for(const[date,day]of Object.entries(S.log)){if(date<from)continue;
+    for(const[k,v]of Object.entries(day)){const ref=k.startsWith('p:')?k.split(':')[1]:k,sid=ref[0]==='@'?ref.slice(1):map.get(ref);
+      const name=subj(sid).name;out[name]=out[name]||{min:0,color:subj(sid).color};out[name].min+=v}}
+  return Object.entries(out).filter(([,x])=>x.min).sort((a,b)=>b[1].min-a[1].min);
+}
 function dayStat(date){
   const t=tasksOn(date), planned=t.reduce((a,x)=>a+x.min,0);
   const done=Object.values(S.log[date]||{}).reduce((a,x)=>a+x,0);
@@ -53,10 +62,18 @@ function badges(){
 }
 
 let tab='today', weekDay=new Date().getDay();
-const TABS=[['today','✅','今日'],['week','🗓','週間'],['exam','📝','テスト'],['record','🏆','記録'],['friend','👥','友達']];
+const svg=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ICON={
+  today:svg('<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M9.5 14.5l2 2 3.5-3.5"/>'),
+  week:svg('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M8 14h2M14 14h2"/>'),
+  exam:svg('<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h5"/>'),
+  record:svg('<path d="M4 20h16"/><path d="M7 16v-5M12 16V5M17 16v-8"/>'),
+  friend:svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.500 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.400 0 4 2 4 4.500"/>'),
+  gear:svg('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>')};
+const TABS=[['today','今日'],['week','週間'],['exam','テスト'],['record','記録'],['friend','友達']];
 function render(){
-  $('#tabs').innerHTML=TABS.map(([k,i,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><span>${i}</span>${n}</button>`).join('');
-  $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[2]}</h1><button class="ghost" data-act="settings">⚙️ 設定</button>`;
+  $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><span>${ICON[k]}${k==='friend'&&window.unreadCount?`<em class="dot">${window.unreadCount}</em>`:''}</span>${n}</button>`).join('');
+  $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[1]}</h1><button class="iconbtn" data-act="settings" aria-label="設定">${ICON.gear}</button>`;
   $('#view').innerHTML=VIEWS[tab]();
   if(tab==='friend')window.loadFriends?.();
 }
@@ -66,6 +83,7 @@ function taskCard(t,date,editable){
   return `<div class="card task ${done?'done':''}" style="--c:${esc(s.color)}"><div class="row">
   <div class="grow" ${editable?`data-act="editTask" data-id="${t.id}"`:''}><div class="name"><b>${esc(s.name)}</b> ${esc(t.book)}</div>
   <div class="sub">${esc(t.start)}〜 ・ ${hm(t.min)}${t.note?' ・ '+esc(t.note):''}${t.date?' ・ この日だけ':''}</div></div>
+  ${date&&!done?`<button class="play" data-act="timer" data-id="${t.id}" aria-label="タイマー開始">▶</button>`:''}
   ${date?`<button class="chk" data-act="check" data-id="${t.id}">✓</button>`:'<span class="sub">編集 ›</span>'}</div></div>`;
 }
 
@@ -75,14 +93,18 @@ today(){
   const lv=Math.floor(totalMin()/300)+1, xp=totalMin()%300;
   const next=S.exams.filter(e=>e.date>=d).sort((a,b)=>a.date.localeCompare(b.date))[0];
   const now=new Date();
-  return `<div class="card row"><div class="ring" style="--p:${p}"><b>${p}%</b></div><div class="grow">
+  return `<div class="card row hero"><div class="ring" style="--p:${p}"><b>${p}%</b></div><div class="grow">
    <b>${now.getMonth()+1}月${now.getDate()}日（${DAYS[now.getDay()]}）</b><div class="sub">今日 ${hm(st.done)} / ${hm(st.planned)}</div>
    <div>🔥 ${streak()}日連続　⭐ Lv.${lv}</div><div class="bar"><i style="width:${xp/3}%"></i></div>
    <div class="sub">次のレベルまで ${hm(300-xp)}・今週 ${w.rate}%</div></div></div>
   ${next?`<div class="card">⏳ <b>${esc(next.name)}</b> まで <b style="font-size:22px">${Math.round((parse(next.date)-parse(d))/864e5)}</b> 日 <span class="tag">${esc(next.type)}</span></div>`:''}
   <h2>今日やること</h2>
   ${tasksOn(d).map(t=>taskCard(t,d)).join('')||'<div class="card sub">予定はまだありません。「週間」で曜日ごとの予定を一度入れると、毎週自動で表示されます。</div>'}
-  <button class="wide" data-act="addExtra">＋ 今日だけの予定を追加</button>`;
+  <div class="row"><button class="wide" data-act="addExtra">＋ 今日だけの予定</button><button class="wide pri" data-act="freeTimer">⏱ タイマー勉強</button></div>
+  <h2>提出物・宿題</h2>
+  ${[...S.todos].filter(t=>!t.done).sort((a,b)=>a.due.localeCompare(b.due)).map(t=>{const n=Math.round((parse(t.due)-parse(d))/864e5),s=subj(t.subject);
+    return `<div class="card task row" style="--c:${esc(s.color)}"><div class="grow" data-act="editTodo" data-id="${t.id}"><b>${esc(t.title)}</b><div class="sub">${esc(s.name)} ・ <span class="${n<=2?'warn':''}">${n<0?`${-n}日過ぎています`:n===0?'今日まで':`あと${n}日`}</span></div></div><button class="chk" data-act="doneTodo" data-id="${t.id}">✓</button></div>`}).join('')||'<div class="card sub">未提出のものはありません ✨</div>'}
+  <button class="wide" data-act="addTodo">＋ 提出物を追加</button>`;
 },
 week(){
   const d=addDays(weekStart(),(weekDay+6)%7);
@@ -117,6 +139,8 @@ record(){
     return pts.length?`<div class="card"><b>${esc(sub.name)}</b>${pts.map(x=>`<div class="sub">${esc(x.n)}　${x.p}%${x.dev?`（偏差値${x.dev}）`:''}</div><div class="bar"><i style="width:${x.p}%;background:${esc(sub.color)}"></i></div>`).join('')}</div>`:'';
   }).join('');
   return `<div class="card"><b>今週の達成度 ${w.rate}%</b><div class="sub">${hm(w.done)} / ${hm(w.planned)}・累計 ${hm(totalMin())}</div>${days}</div>
+  ${[['今週の教科バランス',weekStart()],['これまでの教科バランス','0']].map(([title,from])=>{const l=subjectMinutes(from),max=l[0]?.[1].min;
+    return `<h2>${title}</h2><div class="card">${l.map(([n,x])=>`<div class="row"><span style="width:56px">${esc(n)}</span><div class="bar grow"><i style="width:${x.min/max*100}%;background:${esc(x.color)}"></i></div><span class="sub">${hm(x.min)}</span></div>`).join('')||'<span class="sub">勉強を記録すると表示されます</span>'}</div>`}).join('')}
   <h2>バッジ</h2><div class="badges">${badges().map(([i,n,on])=>`<div class="card badge ${on?'':'off'}"><span>${i}</span>${n}</div>`).join('')}</div>
   <h2>成績の推移（得点率）</h2>${by||'<div class="card sub">テストの点数を入れると表示されます</div>'}`;
 },
@@ -195,9 +219,15 @@ document.addEventListener('click',ev=>{
   const id=el.dataset.id,d=today();
   switch(el.dataset.act){
     case'check':{const t=tasksOn(d).find(x=>x.id===id);if(!t)return render();const log=S.log[d]||={};
-      if(log[id])delete log[id];else{log[id]=t.min;if(dayStat(d).all){confetti();toast('今日の予定を全部達成！🎉')}else toast(`ナイス！ +${hm(t.min)}`)}
+      if(id in log)delete log[id];else{log[id]=Math.max(0,t.min-partialMin(d,id));if(dayStat(d).all){confetti();toast('今日の予定を全部達成！🎉')}else toast(`ナイス！ +${hm(t.min)}`)}
       save();render();break}
     case'addPlan':taskForm();break;
+    case'timer':{const t=tasksOn(d).find(x=>x.id===id);if(t)startTimer({taskId:t.id,subject:t.subject,label:t.book,min:t.min});break}
+    case'freeTimer':form('タイマー勉強',`<label>教科<select name="subject">${subjectOptions()}</select></label><label>目標時間（分）<input type="number" name="min" value="25" min="1" max="600" required></label>`,
+      f=>{startTimer({subject:f.get('subject'),label:'自由学習',min:+f.get('min')})});break;
+    case'addTodo':todoForm();break;
+    case'editTodo':todoForm(S.todos.find(x=>x.id===id));break;
+    case'doneTodo':{const t=S.todos.find(x=>x.id===id);if(t){t.done=true;toast('提出物を終わらせた！👏');save();render()}break}
     case'addExtra':taskForm(null,d);break;
     case'editTask':taskForm(S.plan.find(x=>x.id===id));break;
     case'addExam':examForm();break;
@@ -205,6 +235,52 @@ document.addEventListener('click',ev=>{
     case'settings':settings();break;
   }
 });
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dlg.open)render()});
+function todoForm(old){
+  const t=old||{title:'',subject:S.subjects[0]?.id,due:addDays(today(),1)};
+  form(old?'提出物を編集':'提出物を追加',`<label>内容<input name="title" value="${esc(t.title)}" required maxlength="60" placeholder="例：数学ワーク p.20-35"></label>
+  <label>教科<select name="subject">${subjectOptions(t.subject)}</select></label><label>期限<input type="date" name="due" value="${t.due}" required></label>`,
+  f=>{const v={title:f.get('title').trim(),subject:f.get('subject'),due:f.get('due')};old?Object.assign(old,v):S.todos.push({id:uid(),done:false,...v})},
+  old&&(()=>{S.todos=S.todos.filter(x=>x!==old)}));
+}
+
+/* ---- 勉強タイマー（時刻の差で数えるので、閉じても進む） ---- */
+const TKEY='stapla-timer';
+let T=null;try{T=JSON.parse(localStorage.getItem(TKEY))}catch(e){}
+const saveT=()=>{try{T?localStorage.setItem(TKEY,JSON.stringify(T)):localStorage.removeItem(TKEY)}catch(e){}};
+const elapsed=()=>Math.floor((T.acc+(T.since?Date.now()-T.since:0))/1000);
+function startTimer(o){if(T)return toast('タイマーはすでに動いています');T={...o,date:today(),acc:0,since:Date.now()};saveT();drawTimer()}
+function drawTimer(){
+  let el=$('#timer');
+  if(!T){el?.remove();return}
+  if(!el){el=document.createElement('div');el.id='timer';document.body.append(el)}
+  const sec=elapsed(),left=T.min*60-sec,a=Math.abs(left),s=subj(T.subject);
+  if(left<=0&&!T.rang){T.rang=true;saveT();confetti();navigator.vibrate?.(300)}
+  /* ボタンは作り直さない（押している最中に消えるとタップが効かないため） */
+  if(!el.firstChild)el.innerHTML=`<div><b>${esc(s.name)}</b> ${esc(T.label)}</div>
+   <div class="ring big"><b></b></div><p></p>
+   <div class="row"><button data-t="pause"></button><button class="pri" data-t="end">終了して記録</button><button data-t="quit">やめる</button></div>`;
+  el.querySelector('.ring').style.setProperty('--p',Math.min(100,sec/(T.min*60)*100));
+  el.querySelector('.ring b').textContent=`${left<0?'+':''}${String(Math.floor(a/60)).padStart(2,'0')}:${String(a%60).padStart(2,'0')}`;
+  el.querySelector('p').textContent=left<=0?'目標達成！🎉':T.since?'集中中…':'一時停止中';
+  el.querySelector('[data-t=pause]').textContent=T.since?'一時停止':'再開';
+}
+function endTimer(){
+  const m=Math.min(600,Math.floor(elapsed()/60));
+  if(m<1)return toast('1分たつと記録できます');
+  const log=S.log[T.date]||={},task=T.taskId&&tasksOn(T.date).find(x=>x.id===T.taskId);
+  if(task&&!(task.id in log)&&partialMin(T.date,task.id)+m>=task.min)log[task.id]=m;
+  else log[`p:${T.taskId||'@'+T.subject}:${uid()}`]=m;
+  T=null;saveT();save();drawTimer();render();toast(`${hm(m)}を記録しました！`);
+}
+document.addEventListener('click',e=>{
+  const k=e.target.closest('[data-t]')?.dataset.t;if(!k||!T)return;
+  if(k==='pause'){if(T.since){T.acc+=Date.now()-T.since;T.since=null}else T.since=Date.now();saveT();drawTimer()}
+  if(k==='end')endTimer();
+  if(k==='quit'&&confirm('記録せずにやめますか？')){T=null;saveT();drawTimer()}
+});
+let shown=-1;setInterval(()=>{if(T&&T.since&&elapsed()!==shown){shown=elapsed();drawTimer()}},250);
+
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dlg.open&&!$('#msgs'))render()});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-render();
+navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='open-friend'){tab='friend';render()}});
+render();drawTimer();

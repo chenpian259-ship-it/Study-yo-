@@ -27,3 +27,9 @@
 6. `config.js` に Project URL と anon(publishable) キーを入れる
 
 ※チャネルシークレットと Supabase の secret キーは、GitHubに書かないこと。
+
+## 4. 写真と通知の追加
+1. SQL Editor で `update.sql` を実行
+2. Edge Functions → Deploy a new function → Via Editor で、名前を `notify` にして `notify-function.js` を貼って Deploy
+3. その関数の設定で「Verify JWT with legacy secret」をオフにする（本人確認はコード内でしています）
+4. アプリをホーム画面に追加して開き、「友達」→「通知をオンにする」
