@@ -3,11 +3,16 @@
 (()=>{
 const C=window.CONFIG||{};
 let db=null,me=null,chatWith=null,timer=null,pushTimer=null,ready=false;
+/* ログインから戻ったときのエラーは、URLから消される前に読んでおく */
+const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1));
+let authError=q.get('error_description')||h.get('error_description')||q.get('error')||h.get('error')||'';
+if(authError)tab='friend';
+const errBox=()=>authError?`<div class="card" style="border:2px solid #ef4444"><b>ログインエラー</b><p class="sub" style="word-break:break-all">${esc(authError)}</p></div>`:'';
 
 window.friendView=()=>{
   if(!C.SUPABASE_URL)return '<div class="card"><b>友達機能は準備中です</b><p class="sub">LINEログインを使うには、README の手順で設定してください。予定や成績の機能は今のまま使えます。</p></div>';
   if(!db)return '<div class="card sub">読み込み中…（オフラインでは使えません）</div>';
-  if(!me)return '<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button><p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
+  if(!me)return errBox()+'<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button><p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
   return '<div id="social" class="card sub">読み込み中…</div>';
 };
 
@@ -26,7 +31,7 @@ window.loadFriends=async()=>{
   clearInterval(timer);
   if(!db)return;
   const login=$('#login');
-  if(login){login.onclick=async()=>{const{error}=await db.auth.signInWithOAuth({provider:'custom:line',options:{redirectTo:location.origin+location.pathname,scopes:'openid profile'}});if(error)fail(error)};return}
+  if(login){login.onclick=async()=>{const{error}=await db.auth.signInWithOAuth({provider:'custom:line',options:{redirectTo:location.origin+location.pathname,scopes:'openid profile'}});if(error){authError=error.message;render()}};return}
   if(!me||!ready)return;
   if(chatWith)return openChat(chatWith);
   try{
@@ -97,10 +102,14 @@ if(C.SUPABASE_URL){
   s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
   s.onload=async()=>{
     db=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
-    const{data}=await db.auth.getSession();
-    if(data.session)await onLogin(data.session.user).catch(fail);
+    const{data,error}=await db.auth.getSession();
+    if(error)authError=error.message;
+    if(data.session){authError='';await onLogin(data.session.user).catch(e=>{me=null;authError='データの読み込みに失敗: '+e.message})}
+    else if(!authError&&q.get('code'))authError='ログインを完了できませんでした。同じブラウザ（またはアプリ）で、もう一度押してください。';
     render();
   };
+  s.onerror=()=>{authError='ログイン用の部品を読み込めませんでした。通信を確認して再読み込みしてください。';render()};
   document.head.append(s);
+  if(authError)render();
 }
 })();
