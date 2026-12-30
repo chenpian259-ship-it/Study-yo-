@@ -103,3 +103,4 @@ button.warn{color:#ef4444}
 .person .face{position:relative;flex:none}.person .avatar{width:54px;height:54px;font-size:22px}
 .person .rank{position:absolute;left:-6px;top:-6px;width:24px;height:24px;font-size:12px}
 .col[data-col="-1"]{background-color:color-mix(in srgb,var(--accent) 7%,transparent)}
+.block small[hidden]{display:none}
