@@ -84,7 +84,7 @@ details{border-bottom:1px solid var(--line);padding:10px 0}summary{font-weight:7
 button.warn{color:#ef4444}
 /* 週間の表 */
 .grid{overflow:auto;height:min(62vh,720px);background:var(--card);border:1px solid var(--line);border-radius:16px;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.ghead,.gbody{display:grid;grid-template-columns:36px repeat(7,minmax(68px,1fr));min-width:512px}
+.ghead,.gbody{display:grid;grid-template-columns:36px repeat(8,minmax(68px,1fr));min-width:580px}
 .ghead{position:sticky;top:0;z-index:3;background:var(--card);border-bottom:1px solid var(--line);text-align:center;padding:6px 0;font-size:13px}.ghead .now{color:var(--accent)}
 .gbody{position:relative}
 .times{position:sticky;left:0;z-index:2;background:var(--card)}.times span{position:absolute;right:4px;font-size:10px;color:var(--sub)}
@@ -102,3 +102,4 @@ button.warn{color:#ef4444}
 .person{display:flex;align-items:center;gap:14px;cursor:pointer}.person.mine{border:2px solid var(--accent)}
 .person .face{position:relative;flex:none}.person .avatar{width:54px;height:54px;font-size:22px}
 .person .rank{position:absolute;left:-6px;top:-6px;width:24px;height:24px;font-size:12px}
+.col[data-col="-1"]{background-color:color-mix(in srgb,var(--accent) 7%,transparent)}

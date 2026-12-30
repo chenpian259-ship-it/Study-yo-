@@ -219,7 +219,7 @@ function changePlan(old,v){
 
 /* ---- 週間の表（ブロックをドラッグで動かす） ---- */
 let weekMode='grid',gridPos=null,dragged=0;
-const HOUR=72,ORDER=[1,2,3,4,5,6,0];
+const HOUR=72,ORDER=[-1,1,2,3,4,5,6,0];
 const toMin=s=>{const[h,m]=s.split(':').map(Number);return h*60+m};
 const toTime=n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 const activePlans=()=>S.plan.filter(p=>!p.to);
@@ -242,9 +242,9 @@ function gridView(){
   const block=({t,i,n})=>{const s=subj(t.subject);
     return `<div class="block ${t.day===-1?'daily':''}" data-block="${t.id}" style="--c:${esc(s.color)};top:${y(toMin(t.start))}px;height:${Math.max(26,Math.min(t.min,1440-toMin(t.start))/60*HOUR-2)}px;left:${i/n*100}%;width:calc(${100/n}% - 2px)"><b>${esc(s.name)}</b><span>${esc(t.book)}</span><small ${t.min<45?'hidden':''}>${esc(t.start)}・${hm(t.min)}</small></div>`};
   return `<p class="sub">ブロックはドラッグで移動、押すと複製・削除。空いている所を押すと追加できます。</p>
-  <div class="grid" data-first="${first}"><div class="ghead"><span></span>${ORDER.map(d=>`<b class="${d===new Date().getDay()?'now':''}">${DAYS[d]}</b>`).join('')}</div>
+  <div class="grid" data-first="${first}"><div class="ghead"><span></span>${ORDER.map(d=>`<b class="${d===new Date().getDay()?'now':''}">${d<0?'毎日':DAYS[d]}</b>`).join('')}</div>
   <div class="gbody" style="height:${height}px"><div class="times">${[...Array(24-first)].map((_,i)=>`<span style="top:${i*HOUR}px">${first+i}時</span>`).join('')}</div>
-  ${ORDER.map(d=>`<div class="col" data-col="${d}">${lanes(plans.filter(p=>p.day===d||p.day===-1)).map(block).join('')}</div>`).join('')}</div></div>
+  ${ORDER.map(d=>`<div class="col" data-col="${d}">${lanes(plans.filter(p=>p.day===d)).map(block).join('')}</div>`).join('')}</div></div>
   <div class="row"><button class="wide pri" data-act="addToday">${ic('plus')}予定を追加</button><button class="wide" data-act="addDaily">${ic('plus')}毎日の予定</button></div>`;
 }
 /* 表のスクロール位置は、描き直しても変えない */
@@ -278,7 +278,6 @@ document.addEventListener('pointerdown',e=>{
   const place=()=>{
     const br=body.getBoundingClientRect();
     col=cols.find(c=>{const r=c.getBoundingClientRect();return x>=r.left&&x<r.right})||col||el.parentElement;
-    if(t.day===-1)col=el.parentElement; /* 毎日の予定は時間だけ動かす */
     start=Math.max(first*60,Math.min(1425,Math.round(((y-grabY-br.top)/HOUR+first)*4)*15));
     if(ghost.parentElement!==col)col.append(ghost);
     ghost.style.top=(start/60-first)*HOUR+'px';ghost.querySelector('small').textContent=`${toTime(start)}・${hm(t.min)}`;
@@ -301,8 +300,10 @@ document.addEventListener('pointerdown',e=>{
     removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);clearInterval(auto);
     if(!moving){if(ev.type==='pointerup'){dragged=Date.now();setTimeout(()=>blockMenu(t),50)}return}
     dragged=Date.now();
-    const day=t.day===-1?-1:+col.dataset.col,time=toTime(start);
-    if(ev.type==='pointerup'&&(day!==t.day||time!==t.start)){changePlan(t,{day,start:time});save()}
+    const day=+col.dataset.col,time=toTime(start);
+    /* 毎日と曜日の間で動かすと、出る日が変わるので確かめる */
+    const ok=day===t.day||(day!==-1&&t.day!==-1)||confirm(day===-1?'この予定を毎日の予定にしますか？':`この予定を${DAYS[day]}曜日だけにしますか？（ほかの曜日からは消えます）`);
+    if(ev.type==='pointerup'&&ok&&(day!==t.day||time!==t.start)){changePlan(t,{day,start:time});save()}
     render();
   };
   addEventListener('pointermove',move);addEventListener('pointerup',end);addEventListener('pointercancel',end);
@@ -517,7 +518,7 @@ function askInstall(){
 /* ---- 使い方 ---- */
 function guide(){
   const sec=[
-   ['予定を入れる','「週間」タブの表で空いている所を押すと予定を追加できます。ブロックはドラッグで曜日や時間を移動、押すと編集・複製・削除。一度入れると毎週自動で出ます。「毎日の予定」は全部の曜日に出ます（時間だけ動かせます）。今日だけの予定は「今日」タブから。'],
+   ['予定を入れる','「週間」タブの表で空いている所を押すと予定を追加できます。ブロックはドラッグで曜日や時間を移動、押すと編集・複製・削除。一度入れると毎週自動で出ます。左端の「毎日」の列に置くと、全部の曜日の予定になります。今日だけの予定は「今日」タブから。'],
    ['勉強する・記録する','「今日」タブで、終わった予定は丸いチェックを押します。三角ボタンでタイマーが始まり、時間が記録されます。'],
    ['テスト・暗記カード','「テスト」タブで定期試験・小テスト・模試の日を登録します。終わったら押して点数を入力。「暗記カード」で問題と答えを作って覚えられます。'],
    ['記録を見る','「記録」タブで達成度、教科のバランス、成績の推移、バッジを確認できます。'],
