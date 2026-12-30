@@ -160,25 +160,42 @@ window.loadFriends=async()=>{
     const box=$('#social');if(!box||tab!=='friend')return;
     box.className='';
     const studying=rows.filter(p=>p.now&&p.id!==me.id).length;
-    box.innerHTML=`<div class="card">${studying?`<b class="live">いま${studying}人が勉強中</b>`:'<span class="sub">いま勉強中の友達はいません</span>'}</div>
-      <h2>今週のランキング</h2>${rows.map((p,i)=>`<div class="card row"><b class="rank r${i+1}">${i+1}</b>${av(p)}
-      <div class="grow"><b>${esc(p.name)}</b>${p.id===me.id?'（自分）':''}<div class="sub">${hm(p.s.done_min)}・達成度 ${p.s.rate}%</div>${p.now?`<span class="live">勉強中・${esc(p.now.subject)}</span>`:''}</div>
-      ${p.id===me.id?'':`<button data-chat="${p.id}" aria-label="メッセージ">${ICON.chat}</button>`}</div>`).join('')}
-      <div class="card row">${av(rows.find(p=>p.id===me.id))}<div class="grow sub">自分のアイコン</div><label class="btn">変更<input type="file" id="avatar" accept="image/*" hidden></label><button class="ghost" id="noavatar">戻す</button></div>
-      <div class="card"><div class="sub">あなたの招待コード（友達にだけ教えてね）</div><b style="font-size:22px">${esc(code)}</b>
-      <button class="wide line" id="share">LINEで招待する</button><label>友達の招待コード<input id="code" maxlength="8"></label><button class="wide pri" id="add">友達を追加</button></div>
-      <button class="wide" id="logout">ログアウト</button>`;
-    box.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>{chatWith=rows.find(p=>p.id===b.dataset.chat);tab='chat';render()});
+    const mine=rows.find(p=>p.id===me.id),friends=rows.filter(p=>p.id!==me.id);
+    box.innerHTML=`<div class="card profile">
+      <label class="face" aria-label="アイコンを変更">${av(mine)}<i>${ICON.camera}</i><input type="file" id="avatar" accept="image/*" hidden></label>
+      <b class="pname">${esc(mine.name)}</b>${mine.avatar?'<button class="ghost sub" id="noavatar">アイコンを戻す</button>':''}
+      <div class="stats"><div><b>${hm(mine.s.done_min)}</b><span>今週の勉強</span></div><div><b>${mine.s.rate}%</b><span>達成度</span></div><div><b>${streak()}日</b><span>連続</span></div></div></div>
+      <h2>友達 ${friends.length}人${studying?`　<span class="live">${studying}人が勉強中</span>`:''}</h2>
+      ${friends.length?rows.map((p,i)=>`<div class="card person ${p.id===me.id?'mine':''}" ${p.id===me.id?'':`data-friend="${p.id}"`}>
+        <div class="face">${av(p)}<b class="rank r${i+1}">${i+1}</b></div>
+        <div class="grow"><div class="row"><b class="grow clip">${esc(p.name)}${p.id===me.id?'（自分）':''}</b><span class="sub">${hm(p.s.done_min)}</span></div>
+        <div class="row"><div class="bar grow"><i style="width:${Math.min(100,p.s.rate)}%"></i></div><span class="sub">${p.s.rate}%</span></div>
+        ${p.now?`<span class="live">勉強中・${esc(p.now.subject)}</span>`:''}</div></div>`).join(''):'<div class="card sub">まだ友達がいません。下から招待してみよう。</div>'}
+      <h2>友達を追加</h2><div class="card"><button class="wide line" id="share">LINEで招待する</button>
+      <div class="row"><div class="grow"><div class="sub">あなたの招待コード</div><b class="pcode">${esc(code)}</b></div><button id="copy">コピー</button></div>
+      <div class="row" style="margin-top:12px"><input id="code" class="grow" maxlength="8" placeholder="友達のコードを入力"><button class="pri" id="add">追加</button></div></div>
+      <button class="wide ghost" id="logout">ログアウト</button>`;
+    box.querySelectorAll('[data-friend]').forEach(el=>el.onclick=()=>profile(rows.find(p=>p.id===el.dataset.friend)));
+    $('#copy').onclick=()=>navigator.clipboard.writeText(code).then(()=>toast('コピーしました'),()=>toast('コピーできませんでした'));
     $('#avatar').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)await setAvatar(await square(f)).catch(fail)};
-    $('#noavatar').onclick=()=>setAvatar(null);
+    if($('#noavatar'))$('#noavatar').onclick=()=>setAvatar(null);
     $('#share').onclick=()=>{const link=location.origin+location.pathname+'?invite='+code+'&openExternalBrowser=1';
       location.href='https://line.me/R/share?text='+encodeURIComponent('Study yoooo! で一緒に勉強しよう！このリンクからLINEでログインすると友達になれるよ\n'+link)};
     $('#add').onclick=async()=>{const{data,error}=await db.rpc('add_friend',{code:$('#code').value.trim().toUpperCase()});
       if(error)return fail(error);toast(data?'友達を追加しました':'コードが見つかりません');if(data)loadFriends()};
     $('#logout').onclick=async()=>{await db.from('study_status').delete().eq('user_id',me.id);await stopPush().catch(console.error);await db.auth.signOut();location.reload()};
-    timer=setInterval(()=>{if(tab==='friend'&&!document.hidden&&!$('#code')?.value&&document.activeElement?.id!=='code')loadFriends()},30000);
+    timer=setInterval(()=>{if(tab==='friend'&&!document.hidden&&!dlg.open&&!$('#code')?.value&&document.activeElement?.id!=='code')loadFriends()},30000);
   }catch(e){fail(e)}
 };
+
+/* 友達のプロフィール */
+function profile(p){
+  sheet(`<div class="profile">${av(p)}<b class="pname">${esc(p.name)}</b>${p.now?`<span class="live">勉強中・${esc(p.now.subject)}</span>`:''}
+    <div class="stats"><div><b>${hm(p.s.done_min)}</b><span>今週の勉強</span></div><div><b>${p.s.rate}%</b><span>達成度</span></div></div></div>
+    <button class="wide pri" id="pchat">${ic('chat')}メッセージを送る</button><button class="wide warn" id="pdel">友達を解除</button>`);
+  $('#pchat').onclick=()=>{dlg.close();chatWith=p;tab='chat';render()};
+  $('#pdel').onclick=async()=>{if(!confirm('友達を解除しますか？'))return;const{error}=await db.rpc('remove_friend',{other:p.id});if(error)return fail(error);dlg.close();loadFriends()};
+}
 
 /* update3.sql を実行する前はグループの表がないので null を返す */
 async function myGroups(){

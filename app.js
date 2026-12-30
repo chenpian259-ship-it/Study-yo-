@@ -96,6 +96,7 @@ function render(){
   $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[1]}</h1><div class="row"><button class="iconbtn" data-act="guide" aria-label="使い方">${ICON.help}</button><button class="iconbtn" data-act="settings" aria-label="設定">${ICON.gear}</button></div>`;
   $('#view').innerHTML=VIEWS[tab]();
   if(tab==='friend'||tab==='chat')window.loadFriends?.();
+  if(tab==='week')setupGrid();
 }
 
 function taskCard(t,date,editable){
@@ -127,10 +128,12 @@ today(){
   <button class="wide" data-act="addTodo">${ic('plus')}提出物を追加</button>`;
 },
 week(){
+  const seg=`<div class="days"><button data-act="weekGrid" class="${weekMode==='grid'?'on':''}">表</button><button data-act="weekList" class="${weekMode==='list'?'on':''}">リスト</button></div>`;
+  if(weekMode==='grid')return seg+gridView();
   const d=addDays(weekStart(),(weekDay+6)%7);
   const list=weekDay<0?S.plan.filter(p=>p.day===-1&&!p.to).sort((a,b)=>a.start.localeCompare(b.start)):tasksOn(today()>d?addDays(d,7):d).filter(t=>!t.date);
   const name=weekDay<0?'毎日':`${DAYS[weekDay]}曜日`;
-  return `<div class="days">${[-1,1,2,3,4,5,6,0].map(i=>`<button data-day="${i}" class="${weekDay===i?'on':''}">${i<0?'毎日':DAYS[i]}</button>`).join('')}</div>
+  return seg+`<div class="days">${[-1,1,2,3,4,5,6,0].map(i=>`<button data-day="${i}" class="${weekDay===i?'on':''}">${i<0?'毎日':DAYS[i]}</button>`).join('')}</div>
   <p class="sub">${weekDay<0?'毎日':'毎週'+name+'に'}くり返す予定です。合計 ${hm(list.reduce((a,x)=>a+x.min,0))}</p>
   ${list.map(t=>taskCard(t,null,true)).join('')}
   <button class="wide pri" data-act="addPlan">${ic('plus')}${name}の予定を追加</button>`;
@@ -185,8 +188,8 @@ function form(title,body,onOk,onDelete){
 }
 const subjectOptions=sel=>S.subjects.map(s=>`<option value="${s.id}" ${s.id===sel?'selected':''}>${esc(s.name)}</option>`).join('');
 
-function taskForm(old,date){
-  const t=old||{subject:S.subjects[0]?.id,book:'',start:'19:00',min:30,note:''};
+function taskForm(old,date,init){
+  const t=old||{subject:S.subjects[0]?.id,book:'',start:'19:00',min:30,note:'',...init};
   form(old?'予定を編集':date?'今日だけの予定':weekDay<0?'毎日の予定':`毎週${DAYS[weekDay]}曜日の予定`,
   `<label>教科<select name="subject">${subjectOptions(t.subject)}</select></label>
   <label>参考書・内容<input name="book" list="books" value="${esc(t.book)}" required maxlength="60"></label>
@@ -198,12 +201,118 @@ function taskForm(old,date){
     const v={subject:f.get('subject'),book:f.get('book').trim(),start:f.get('start'),min:+f.get('min'),note:f.get('note').trim()};
     if(v.book&&!S.books.includes(v.book))S.books.push(v.book);
     if(!old)date?S.extra.push({id:uid(),date,...v}):S.plan.push({id:uid(),day:weekDay,from:today(),...v});
-    else if(old.date||old.from===today())Object.assign(old,v);
-    else{old.to=today();const id=uid();S.plan.push({...old,...v,id,from:today(),to:undefined});
-      if(S.log[today()]?.[old.id]){S.log[today()][id]=S.log[today()][old.id];delete S.log[today()][old.id]}}
+    else if(old.date)Object.assign(old,v);
+    else changePlan(old,v);
   },
   old&&(()=>{if(old.date){S.extra=S.extra.filter(x=>x!==old);delete S.log[old.date]?.[old.id]}else old.to=today()}));
 }
+/* くり返しの予定を変える。過去の記録が変わらないように、前の予定は今日で終わらせて新しく作る */
+function changePlan(old,v){
+  if(old.from===today())return Object.assign(old,v);
+  old.to=today();const id=uid();S.plan.push({...old,...v,id,from:today(),to:undefined});
+  const log=S.log[today()];if(!log)return;
+  for(const k of Object.keys(log)){
+    if(k===old.id){log[id]=log[k];delete log[k]}
+    else if(k.startsWith(`p:${old.id}:`)){log[k.replace(old.id,id)]=log[k];delete log[k]}
+  }
+}
+
+/* ---- 週間の表（ブロックをドラッグで動かす） ---- */
+let weekMode='grid',gridPos=null,dragged=0;
+const HOUR=72,ORDER=[1,2,3,4,5,6,0];
+const toMin=s=>{const[h,m]=s.split(':').map(Number);return h*60+m};
+const toTime=n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
+const activePlans=()=>S.plan.filter(p=>!p.to);
+/* 時間が重なるブロックは横に並べる */
+function lanes(list){
+  const out=[];let group=[],ends=[],until=0;
+  const flush=()=>{group.forEach(g=>g.n=ends.length);group=[];ends=[]};
+  for(const t of [...list].sort((a,b)=>a.start.localeCompare(b.start))){
+    const s=toMin(t.start),e=s+Math.max(t.min,30);
+    if(s>=until)flush();
+    let i=ends.findIndex(x=>x<=s);if(i<0)i=ends.length;ends[i]=e;until=Math.max(until,e);
+    const g={t,i};group.push(g);out.push(g);
+  }
+  flush();return out;
+}
+function gridView(){
+  const plans=activePlans();
+  const first=Math.min(6,...plans.map(p=>Math.floor(toMin(p.start)/60)));
+  const y=m=>(m/60-first)*HOUR,height=(24-first)*HOUR;
+  const block=({t,i,n})=>{const s=subj(t.subject);
+    return `<div class="block ${t.day===-1?'daily':''}" data-block="${t.id}" style="--c:${esc(s.color)};top:${y(toMin(t.start))}px;height:${Math.max(26,Math.min(t.min,1440-toMin(t.start))/60*HOUR-2)}px;left:${i/n*100}%;width:calc(${100/n}% - 2px)"><b>${esc(s.name)}</b><span>${esc(t.book)}</span><small ${t.min<45?'hidden':''}>${esc(t.start)}・${hm(t.min)}</small></div>`};
+  return `<p class="sub">ブロックはドラッグで移動、押すと複製・削除。空いている所を押すと追加できます。</p>
+  <div class="grid" data-first="${first}"><div class="ghead"><span></span>${ORDER.map(d=>`<b class="${d===new Date().getDay()?'now':''}">${DAYS[d]}</b>`).join('')}</div>
+  <div class="gbody" style="height:${height}px"><div class="times">${[...Array(24-first)].map((_,i)=>`<span style="top:${i*HOUR}px">${first+i}時</span>`).join('')}</div>
+  ${ORDER.map(d=>`<div class="col" data-col="${d}">${lanes(plans.filter(p=>p.day===d||p.day===-1)).map(block).join('')}</div>`).join('')}</div></div>
+  <div class="row"><button class="wide pri" data-act="addToday">${ic('plus')}予定を追加</button><button class="wide" data-act="addDaily">${ic('plus')}毎日の予定</button></div>`;
+}
+/* 表のスクロール位置は、描き直しても変えない */
+function setupGrid(){
+  const g=$('.grid');if(!g)return;
+  if(gridPos){g.scrollTop=gridPos[0];g.scrollLeft=gridPos[1]}
+  else{const starts=activePlans().map(p=>toMin(p.start)),first=+g.dataset.first;
+    g.scrollTop=((starts.length?Math.min(...starts):16*60)/60-first-.5)*HOUR}
+  g.onscroll=()=>gridPos=[g.scrollTop,g.scrollLeft];
+}
+function blockMenu(t){
+  dlg.onclick=null;
+  dlg.innerHTML=`<h2>${esc(subj(t.subject).name)} ${esc(t.book)}</h2><p class="sub">${t.day===-1?'毎日':DAYS[t.day]+'曜日'} ${esc(t.start)}〜・${hm(t.min)}</p>
+  <button class="wide pri" data-m="edit">編集</button><button class="wide" data-m="copy">複製</button><button class="wide warn" data-m="del">削除</button><button class="wide ghost" data-m="close">閉じる</button>`;
+  dlg.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const m=b.dataset.m;
+    if(m==='edit'){weekDay=t.day;return taskForm(t)}
+    if(m==='copy'){const end=toMin(t.start)+t.min;
+      S.plan.push({...t,id:uid(),from:today(),to:undefined,start:end<=1425?toTime(end):t.start});save();render();toast('複製しました。ドラッグで移動できます')}
+    if(m==='del'){if(!confirm(t.day===-1?'毎日の予定を削除しますか？（全部の曜日から消えます）':'この予定を削除しますか？'))return;t.to=today();save();render()}
+    dlg.close();
+  });
+  dlg.showModal();
+}
+document.addEventListener('pointerdown',e=>{
+  const el=e.target.closest?.('[data-block]');if(!el||e.button>0)return;
+  const t=S.plan.find(p=>p.id===el.dataset.block),g=el.closest('.grid');if(!t||!g)return;
+  e.preventDefault();
+  const body=g.querySelector('.gbody'),cols=[...g.querySelectorAll('.col')],first=+g.dataset.first;
+  const grabY=e.clientY-el.getBoundingClientRect().top,x0=e.clientX,y0=e.clientY;
+  let x=x0,y=y0,moving=false,ghost=null,col=null,start=0,auto=0;
+  const place=()=>{
+    const br=body.getBoundingClientRect();
+    col=cols.find(c=>{const r=c.getBoundingClientRect();return x>=r.left&&x<r.right})||col||el.parentElement;
+    if(t.day===-1)col=el.parentElement; /* 毎日の予定は時間だけ動かす */
+    start=Math.max(first*60,Math.min(1425,Math.round(((y-grabY-br.top)/HOUR+first)*4)*15));
+    if(ghost.parentElement!==col)col.append(ghost);
+    ghost.style.top=(start/60-first)*HOUR+'px';ghost.querySelector('small').textContent=`${toTime(start)}・${hm(t.min)}`;
+  };
+  const move=ev=>{
+    if(ev.pointerId!==e.pointerId)return;
+    x=ev.clientX;y=ev.clientY;
+    if(!moving){if(Math.hypot(x-x0,y-y0)<7)return;moving=true;
+      ghost=el.cloneNode(true);ghost.classList.add('ghostblock');ghost.style.left='0';ghost.style.width='calc(100% - 2px)';el.style.opacity=.3;
+      el.parentElement.append(ghost);
+      /* 端まで持っていくと表がスクロールする */
+      auto=setInterval(()=>{const r=g.getBoundingClientRect();
+        const dx=x>r.right-28?9:x<r.left+56?-9:0,dy=y>r.bottom-36?9:y<r.top+66?-9:0;
+        if(dx||dy){g.scrollBy(dx,dy);place()}},30);
+    }
+    place();
+  };
+  const end=ev=>{
+    if(ev.pointerId!==e.pointerId)return;
+    removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);clearInterval(auto);
+    if(!moving){if(ev.type==='pointerup'){dragged=Date.now();setTimeout(()=>blockMenu(t),50)}return}
+    dragged=Date.now();
+    const day=t.day===-1?-1:+col.dataset.col,time=toTime(start);
+    if(ev.type==='pointerup'&&(day!==t.day||time!==t.start)){changePlan(t,{day,start:time});save()}
+    render();
+  };
+  addEventListener('pointermove',move);addEventListener('pointerup',end);addEventListener('pointercancel',end);
+});
+document.addEventListener('click',e=>{
+  const col=e.target.closest?.('.col');if(!col||e.target.closest('[data-block]')||Date.now()-dragged<400)return;
+  const first=+col.closest('.grid').dataset.first;
+  const n=Math.max(0,Math.min(1410,Math.floor(((e.clientY-col.getBoundingClientRect().top)/HOUR+first)*2)*30));
+  weekDay=+col.dataset.col;taskForm(null,null,{start:toTime(n)});
+});
 
 function examForm(old){
   const e=old||{type:'定期試験',name:'',date:today(),scores:[]};
@@ -297,6 +406,10 @@ document.addEventListener('click',ev=>{
       if(id in log)delete log[id];else{log[id]=Math.max(0,t.min-partialMin(d,id));if(dayStat(d).all){confetti();toast('今日の予定を全部達成！')}else toast(`ナイス！ +${hm(t.min)}`)}
       save();render();break}
     case'addPlan':taskForm();break;
+    case'weekGrid':weekMode='grid';render();break;
+    case'weekList':weekMode='list';render();break;
+    case'addToday':weekDay=new Date().getDay();taskForm();break;
+    case'addDaily':weekDay=-1;taskForm();break;
     case'timer':{const t=tasksOn(d).find(x=>x.id===id);if(t)startTimer({taskId:t.id,subject:t.subject,label:t.book,min:t.min});break}
     case'freeTimer':form('タイマー勉強',`<label>教科<select name="subject">${subjectOptions()}</select></label><label>目標時間（分）<input type="number" name="min" value="25" min="1" max="600" required></label>`,
       f=>{startTimer({subject:f.get('subject'),label:'自由学習',min:+f.get('min')})});break;
@@ -404,7 +517,7 @@ function askInstall(){
 /* ---- 使い方 ---- */
 function guide(){
   const sec=[
-   ['予定を入れる','「週間」タブで曜日を選び、予定を追加します。一度入れると毎週自動で出ます。「毎日」を選ぶと全部の曜日に出ます。今日だけの予定は「今日」タブから。'],
+   ['予定を入れる','「週間」タブの表で空いている所を押すと予定を追加できます。ブロックはドラッグで曜日や時間を移動、押すと編集・複製・削除。一度入れると毎週自動で出ます。「毎日の予定」は全部の曜日に出ます（時間だけ動かせます）。今日だけの予定は「今日」タブから。'],
    ['勉強する・記録する','「今日」タブで、終わった予定は丸いチェックを押します。三角ボタンでタイマーが始まり、時間が記録されます。'],
    ['テスト・暗記カード','「テスト」タブで定期試験・小テスト・模試の日を登録します。終わったら押して点数を入力。「暗記カード」で問題と答えを作って覚えられます。'],
    ['記録を見る','「記録」タブで達成度、教科のバランス、成績の推移、バッジを確認できます。'],
