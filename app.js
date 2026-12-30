@@ -74,6 +74,7 @@ const ICON={
   book:svg('<path d="M12 6c-2-1.500-5-2-9-1.500v14c4-.5 7 0 9 1.500 2-1.500 5-2 9-1.500v-14c-4-.5-7 0-9 1.500zM12 6v14"/>'),
   crown:svg('<path d="M4 18L3 7l5 4 4-6 4 6 5-4-1 11zM4 21h16"/>'),
   camera:svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'),chat:svg('<path d="M4 5h16v11H10l-5 4v-4H4z"/>'),
+  send:svg('<path d="M4 12l16-8-6 17-3-7z"/><path d="M11 14l9-10"/>'),
   bell:svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
   today:svg('<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M9.5 14.5l2 2 3.5-3.5"/>'),
   week:svg('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M8 14h2M14 14h2"/>'),

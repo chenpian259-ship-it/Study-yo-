@@ -9,6 +9,19 @@ let authError=q.get('error_description')||h.get('error_description')||q.get('err
 const back=h.has('access_token')?'token':q.has('code')?'code':authError?'error':'なし';
 if(back!=='なし'||q.get('open')==='friend')tab=back!=='なし'?'friend':'chat';
 
+/* ---- 招待リンク: ログインの行き来をはさんでも残るように保存しておく ---- */
+const IKEY='stapla-invite';
+const invite=()=>{try{return localStorage.getItem(IKEY)||''}catch(e){return ''}};
+const code0=(q.get('invite')||'').toUpperCase();
+if(/^[0-9A-F]{8}$/.test(code0)){try{localStorage.setItem(IKEY,code0)}catch(e){}tab='friend';history.replaceState(null,'',location.pathname+location.hash)}
+async function useInvite(){
+  const code=invite();if(!code)return;
+  if(code!==check(await db.rpc('my_invite_code'))&&confirm('招待リンクの相手を友達に追加しますか？')){
+    const ok=check(await db.rpc('add_friend',{code}));toast(ok?'友達になりました！':'招待コードが見つかりません');tab='friend';
+  }
+  try{localStorage.removeItem(IKEY)}catch(e){}
+}
+
 /* ---- 通知 ---- */
 let vapid=null;
 const canPush=()=>'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
@@ -74,7 +87,7 @@ const errBox=()=>authError?`<div class="card" style="border:2px solid #ef4444"><
 window.friendView=()=>{
   if(!C.SUPABASE_URL)return '<div class="card"><b>友達機能は準備中です</b><p class="sub">LINEログインを使うには、README の手順で設定してください。予定や成績の機能は今のまま使えます。</p></div>';
   if(!db)return errBox()+'<div class="card sub">読み込み中…（オフラインでは使えません）</div>';
-  if(!me)return errBox()+'<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button><p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
+  if(!me)return errBox()+(invite()?'<div class="card"><b>友達から招待が届いています</b><p class="sub">LINEでログインすると友達になれます。</p></div>':'')+'<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button><p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
   return '<div id="social" class="card sub">読み込み中…</div>';
 };
 
@@ -131,9 +144,11 @@ window.loadFriends=async()=>{
       <div class="grow"><b>${esc(p.name)}</b>${p.id===me.id?'（自分）':''}<div class="sub">${hm(p.s.done_min)}・達成度 ${p.s.rate}%</div>${p.now?`<span class="live">勉強中・${esc(p.now.subject)}</span>`:''}</div>
       ${p.id===me.id?'':`<button data-chat="${p.id}" aria-label="メッセージ">${ICON.chat}</button>`}</div>`).join('')}
       <div class="card"><div class="sub">あなたの招待コード（友達にだけ教えてね）</div><b style="font-size:22px">${esc(code)}</b>
-      <label>友達の招待コード<input id="code" maxlength="8"></label><button class="wide pri" id="add">友達を追加</button></div>
+      <button class="wide line" id="share">LINEで招待する</button><label>友達の招待コード<input id="code" maxlength="8"></label><button class="wide pri" id="add">友達を追加</button></div>
       <button class="wide" id="logout">ログアウト</button>`;
     box.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>{chatWith=rows.find(p=>p.id===b.dataset.chat);tab='chat';render()});
+    $('#share').onclick=()=>{const link=location.origin+location.pathname+'?invite='+code+'&openExternalBrowser=1';
+      location.href='https://line.me/R/share?text='+encodeURIComponent('Study yoooo! で一緒に勉強しよう！このリンクからLINEでログインすると友達になれるよ\n'+link)};
     $('#add').onclick=async()=>{const{data,error}=await db.rpc('add_friend',{code:$('#code').value.trim().toUpperCase()});
       if(error)return fail(error);toast(data?'友達を追加しました':'コードが見つかりません');if(data)loadFriends()};
     $('#logout').onclick=async()=>{await db.from('study_status').delete().eq('user_id',me.id);await stopPush().catch(console.error);await db.auth.signOut();location.reload()};
@@ -155,12 +170,22 @@ async function loadChats(){
   timer=setInterval(()=>{if(tab==='chat'&&!chatWith&&!document.hidden)loadChats().catch(console.error)},15000);
 }
 
+/* キーボードが出ても入力欄が隠れないように、見えている高さに合わせる */
+function fitTalk(){
+  const el=document.querySelector('.talk'),v=window.visualViewport;if(!el||!v)return;
+  el.style.height=v.height+'px';el.style.top=v.offsetTop+'px';
+  const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;
+}
+window.visualViewport?.addEventListener('resize',fitTalk);
+window.visualViewport?.addEventListener('scroll',fitTalk);
+
 async function openChat(friend){
   clearInterval(timer);chatWith=friend;
   const box=$('#social');if(!box)return;
   box.className='';
-  box.innerHTML=`<div class="row"><button id="back">‹ 戻る</button><b class="grow">${esc(friend.name)}</b><button class="ghost" id="remove">友達を解除</button></div>
-   <div class="card chat" id="msgs"></div><form class="row" id="send"><label id="pick" class="iconbtn" aria-label="写真を送る">${ICON.camera}<input type="file" id="photo" accept="image/*" hidden></label><input id="body" maxlength="500" placeholder="この問題どう解く？" required><button class="pri" style="white-space:nowrap">送信</button></form>`;
+  box.innerHTML=`<div class="talk"><div class="talkhead"><button id="back" class="iconbtn" aria-label="戻る">‹</button><div class="avatar">${esc([...friend.name][0]||'?')}</div><b class="grow clip">${esc(friend.name)}</b><button class="ghost" id="remove">友達を解除</button></div>
+   <div id="msgs"></div><form id="send"><label id="pick" class="iconbtn" aria-label="写真を送る">${ICON.camera}<input type="file" id="photo" accept="image/*" hidden></label><input id="body" maxlength="500" placeholder="メッセージを入力" autocomplete="off" required><button class="pri sendbtn" aria-label="送信">${ICON.send}</button></form></div>`;
+  fitTalk();
   let last='';
   const load=async()=>{
     if(tab!=='chat'||!$('#msgs'))return clearInterval(timer);
@@ -173,7 +198,14 @@ async function openChat(friend){
       if(key===last)return;last=key;
       const need=list.filter(x=>x.image&&!urls[x.image]).map(x=>x.image);
       if(need.length){const r=check(await db.storage.from('chat').createSignedUrls(need,86400));r.forEach(u=>{if(u.signedUrl)urls[u.path]=u.signedUrl})}
-      m.innerHTML=list.map(x=>`<div class="msg ${x.sender===me.id?'me':''}">${x.image?`<img src="${esc(urls[x.image]||'')}" alt="写真">`:''}${x.image&&/^(📷 )?写真$/.test(x.body)?'':esc(x.body)}</div>`).join('')||'<p class="sub">わからない問題を聞いてみよう</p>';
+      let day='';
+      m.innerHTML=list.map(x=>{
+        const t=new Date(x.created_at),d=ymd(t),mine=x.sender===me.id;
+        const sep=d===day?'':`<div class="daysep"><span>${d===today()?'今日':d===addDays(today(),-1)?'昨日':`${t.getMonth()+1}月${t.getDate()}日（${DAYS[t.getDay()]}）`}</span></div>`;day=d;
+        const photo=x.image?`<img src="${esc(urls[x.image]||'')}" alt="写真">`:'';
+        const text=x.image&&/^(📷 )?写真$/.test(x.body)?'':esc(x.body);
+        return `${sep}<div class="line-row ${mine?'me':''}"><div class="msg ${mine?'me':''} ${photo&&!text?'photo':''}">${photo}${text}</div><time>${t.getHours()}:${String(t.getMinutes()).padStart(2,'0')}</time></div>`;
+      }).join('')||'<p class="sub" style="text-align:center;margin-top:40px">わからない問題を聞いてみよう</p>';
       const bottom=()=>m.scrollTop=m.scrollHeight;bottom();
       m.querySelectorAll('img').forEach(i=>{i.onload=bottom;i.onclick=()=>{dlg.innerHTML=`<img src="${esc(i.src)}" style="width:100%"><button class="wide">閉じる</button>`;dlg.querySelector('button').onclick=()=>dlg.close();dlg.showModal()}});
     }catch(e){fail(e)}
@@ -208,6 +240,7 @@ async function onLogin(user){
   else if(other)S=initial();
   S.owner=me.id;ready=true;
   localStorage.setItem(KEY,JSON.stringify(S));
+  await useInvite().catch(fail);
   await pushStats();render();window.onTimer();
   checkUnread().catch(console.error);setInterval(()=>checkUnread().catch(console.error),20000);
 }
