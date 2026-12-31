@@ -109,3 +109,9 @@ button.warn{color:#ef4444}
 .chk.part::before{content:'';position:absolute;inset:4px;border-radius:50%;background:var(--card)}.chk.part svg{position:relative}
 .prog{margin-top:8px;font-size:13px;color:var(--accent)}
 .rest{display:flex;align-items:center;justify-content:center;gap:6px;margin:8px 0 0}.rest svg{width:18px;height:18px}
+/* ログイン画面・お知らせ */
+#welcome{position:fixed;inset:0;z-index:6;overflow:auto;background:var(--bg);padding:calc(32px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));text-align:center}
+#welcome .inner{max-width:420px;margin:auto}#welcome img{width:96px;height:96px;border-radius:22px}#welcome details{text-align:left;margin:12px 0}
+.google{background:#fff;color:#1f1f1f;border:1px solid #c7c7c7;font-weight:700}
+.iconbtn.new{position:relative}.iconbtn.new::after{content:'';position:absolute;top:4px;right:4px;width:10px;height:10px;border-radius:50%;background:#ef4444}
+.pre{white-space:pre-wrap;word-break:break-word}

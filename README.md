@@ -41,3 +41,12 @@ SQL Editor で `update2.sql` を実行
 1. SQL Editor で `update3.sql` を実行
 2. Edge Function `notify` の中身を新しい `notify-function.js` に差し替えて Deploy
 3. 同じ関数の「Verify JWT with legacy secret」がオフになっていることを確認（オンだと時間の通知が届きません）
+
+## 7. グループの作成者・お知らせ
+1. SQL Editor で `update4.sql` を実行
+2. 自分をお知らせの投稿者にする（招待コードはアプリの「マイページ」に表示）:
+   `insert into admins select user_id from invite_codes where code = '自分の招待コード' on conflict do nothing;`
+
+## 8. Googleログイン
+1. Google Cloud で OAuth クライアント（ウェブアプリケーション）を作成。承認済みのリダイレクトURI: `https://wwrgiguquhktjnusfhee.supabase.co/auth/v1/callback`
+2. Supabase の Authentication → Providers → Google に Client ID と Client Secret を入力して有効化（Secret は GitHub に書かない）

@@ -22,6 +22,91 @@ async function useInvite(){
   try{localStorage.removeItem(IKEY)}catch(e){}
 }
 
+/* ---- ログイン（LINE / Google） ---- */
+let googleOn=false;
+const loginButtons=()=>`<button class="line wide" data-login="custom:line">LINEでログイン</button>
+  ${googleOn?'<button class="wide google" data-login="google">Googleでログイン</button>':''}
+  ${standalone()?'<p class="sub">LINEの次の画面では、LINEに登録したメールアドレスとパスワード、またはQRコードでログインしてください。</p>':''}`;
+async function signIn(provider){
+  if(!db)return toast('読み込み中です。少し待ってもう一度押してください');
+  const options={redirectTo:location.origin+location.pathname};
+  if(provider==='google')options.queryParams={prompt:'select_account'};
+  else{options.scopes='openid profile';
+    /* ホーム画面のアプリでは、LINEアプリに切り替わるとSafariに戻ってログインできないので、自動ログインを切る */
+    options.queryParams=standalone()?{disable_auto_login:'true'}:{}}
+  welcomed();
+  const{error}=await db.auth.signInWithOAuth({provider,options});
+  if(error){authError=error.message;closeWelcome();render()}
+}
+document.addEventListener('click',e=>{const p=e.target.closest('[data-login]')?.dataset.login;if(p)signIn(p)});
+
+/* ---- はじめて開いた人のログイン画面 ---- */
+const WKEY='stapla-welcomed';
+const welcomed=()=>{try{localStorage.setItem(WKEY,'1')}catch(e){}};
+const closeWelcome=()=>$('#welcome')?.remove();
+function drawWelcome(){
+  const el=$('#welcome');if(!el)return;
+  el.innerHTML=`<div class="inner"><img src="icon-192.png" alt=""><h1>Study yoooo!</h1><p>勉強の予定と記録を、友達と一緒に。</p>
+    ${invite()?'<div class="card"><b>友達から招待が届いています</b><p class="sub">ログインすると友達になれます。</p></div>':''}
+    ${loginButtons()}<p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。名前はあとで変えられます。</p>
+    ${standalone()?'':`<details><summary>ホーム画面に追加して使う方法</summary>${installSteps()}<p class="sub">追加したアプリでログインしてください。</p></details>`}
+    <button class="wide ghost" id="skip">ログインせずに使う</button></div>`;
+  $('#skip').onclick=()=>{welcomed();closeWelcome();askInstall()};
+}
+function showWelcome(){
+  let seenIt=true;
+  try{seenIt=!!localStorage.getItem(WKEY)||Object.keys(localStorage).some(k=>/^sb-.*-auth-token/.test(k))}catch(e){}
+  if(seenIt||back!=='なし'||!C.SUPABASE_URL)return;
+  const el=document.createElement('div');el.id='welcome';document.body.append(el);drawWelcome();
+}
+/* Googleログインは、Supabaseで有効にされているときだけボタンを出す */
+function checkGoogle(){
+  fetch(`${C.SUPABASE_URL}/auth/v1/settings`,{headers:{apikey:C.SUPABASE_ANON_KEY}}).then(r=>r.json()).then(s=>{
+    if(!s.external?.google)return;googleOn=true;drawWelcome();if(!me&&(tab==='friend'||tab==='chat'))render();
+  }).catch(()=>{});
+}
+
+/* ---- お知らせ（アプリを作った人だけが書ける） ---- */
+const NKEY='stapla-news-seen';
+let news=[],isAdmin=false;
+const newsSeen=()=>{try{return +localStorage.getItem(NKEY)||0}catch(e){return 0}};
+const fmt=t=>{const d=new Date(t);return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`};
+async function loadNews(){
+  const r=await db.from('announcements').select('*').order('id',{ascending:false}).limit(30);
+  if(r.error)return false; /* update4.sql を実行する前 */
+  news=r.data||[];
+  const unread=!!news.length&&news[0].id>newsSeen();
+  if(unread!==!!window.newsUnread){window.newsUnread=unread;$('[data-act=news]')?.classList.toggle('new',unread)}
+  return true;
+}
+function newsSheet(){
+  sheet(`<h2>お知らせ</h2>${isAdmin?`<details class="card"><summary>お知らせを書く</summary><label>タイトル<input id="ntitle" maxlength="60" placeholder="例：アップデートしました"></label><label>内容<textarea id="nbody" rows="5" maxlength="1000"></textarea></label><button class="wide pri" id="npost">全員に公開する</button></details>`:''}
+  ${news.map(n=>`<div class="card"><b>${esc(n.title)}</b><div class="sub">${fmt(n.created_at)}</div><p class="pre">${esc(n.body)}</p>${isAdmin?`<button class="ghost warn" data-ndel="${n.id}">削除</button>`:''}</div>`).join('')||'<div class="card sub">お知らせはまだありません</div>'}`);
+  if(news.length){try{localStorage.setItem(NKEY,news[0].id)}catch(e){}}
+  window.newsUnread=false;$('[data-act=news]')?.classList.remove('new');
+  $('#npost')?.addEventListener('click',async()=>{
+    const title=$('#ntitle').value.trim(),body=$('#nbody').value.trim();
+    if(!title||!body)return toast('タイトルと内容を入力してください');
+    if(!confirm('全員に公開しますか？'))return;
+    const{error}=await db.from('announcements').insert({title,body});if(error)return fail(error);
+    toast('公開しました');await loadNews();newsSheet();
+  });
+  dlg.querySelectorAll('[data-ndel]').forEach(b=>b.onclick=async()=>{if(!confirm('このお知らせを削除しますか？'))return;
+    const{error}=await db.from('announcements').delete().eq('id',+b.dataset.ndel);if(error)return fail(error);await loadNews();newsSheet()});
+}
+window.openNews=async()=>{
+  if(!db)return toast('読み込み中です');
+  if(!await loadNews().catch(()=>false))return toast('お知らせはまだ準備中です');
+  newsSheet();
+};
+
+/* ---- 名前の変更 ---- */
+function nameForm(current){
+  sheet(`<h2>名前を変える</h2><label>名前（30文字まで）<input id="newname" maxlength="30" value="${esc(current)}"></label><button class="wide pri" id="namesave">保存</button>`);
+  $('#namesave').onclick=async()=>{const name=$('#newname').value.trim();if(!name)return toast('名前を入力してください');
+    const{error}=await db.from('profiles').update({name}).eq('id',me.id);if(error)return fail(error);dlg.close();toast('名前を変えました');loadFriends()};
+}
+
 /* ---- 通知 ---- */
 let vapid=null;
 const canPush=()=>'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
@@ -45,7 +130,7 @@ async function setupPush(box){
 const pushFail=box=>e=>{console.error(e);if(box)box.innerHTML='<p class="sub">通知はまだ準備中です。</p>'};
 window.pushSetting=box=>{
   if(!box)return;
-  if(!me){box.innerHTML='<p class="sub">アプリを閉じていても通知を受け取るには、「マイページ」タブでLINEログインしてください。</p>';return}
+  if(!me){box.innerHTML='<p class="sub">アプリを閉じていても通知を受け取るには、「マイページ」タブでログインしてください。</p>';return}
   setupPush(box).catch(pushFail(box));
 };
 async function stopPush(){
@@ -108,7 +193,7 @@ const errBox=()=>authError?`<div class="card" style="border:2px solid #ef4444"><
 window.friendView=()=>{
   if(!C.SUPABASE_URL)return '<div class="card"><b>友達機能は準備中です</b><p class="sub">LINEログインを使うには、README の手順で設定してください。予定や成績の機能は今のまま使えます。</p></div>';
   if(!db)return errBox()+'<div class="card sub">読み込み中…（オフラインでは使えません）</div>';
-  if(!me)return errBox()+(invite()?'<div class="card"><b>友達から招待が届いています</b><p class="sub">LINEでログインすると友達になれます。</p></div>':'')+'<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button>'+(standalone()?'<p class="sub">次の画面では、LINEに登録したメールアドレスとパスワード、またはQRコードでログインしてください。</p>':'')+'<p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
+  if(!me)return errBox()+(invite()?'<div class="card"><b>友達から招待が届いています</b><p class="sub">ログインすると友達になれます。</p></div>':'')+'<div class="card"><p>ログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p>'+loginButtons()+'<p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
   return '<div id="social" class="card sub">読み込み中…</div>';
 };
 
@@ -145,10 +230,6 @@ async function friendList(){
 window.loadFriends=async()=>{
   clearInterval(timer);
   if(!db)return;
-  const login=$('#login');
-  if(login){login.onclick=async()=>{const{error}=await db.auth.signInWithOAuth({provider:'custom:line',options:{redirectTo:location.origin+location.pathname,scopes:'openid profile',
-    /* ホーム画面のアプリでは、LINEアプリに切り替わるとSafariに戻ってログインできないので、自動ログインを切る */
-    queryParams:standalone()?{disable_auto_login:'true'}:{}}});if(error){authError=error.message;render()}};return}
   if(!me||!ready)return;
   try{
     if(tab==='chat')return await(chatWith?openChat(chatWith):loadChats());
@@ -165,7 +246,7 @@ window.loadFriends=async()=>{
     const mine=rows.find(p=>p.id===me.id),friends=rows.filter(p=>p.id!==me.id);
     box.innerHTML=`<div class="card profile">
       <label class="face" aria-label="アイコンを変更">${av(mine)}<i>${ICON.camera}</i><input type="file" id="avatar" accept="image/*" hidden></label>
-      <b class="pname">${esc(mine.name)}</b>${mine.avatar?'<button class="ghost sub" id="noavatar">アイコンを戻す</button>':''}
+      <b class="pname">${esc(mine.name)}</b><button class="ghost sub" id="rename">名前を変える</button>${mine.avatar?'<button class="ghost sub" id="noavatar">アイコンを戻す</button>':''}
       <div class="stats"><div><b>${hm(mine.s.done_min)}</b><span>今週の勉強</span></div><div><b>${mine.s.rate}%</b><span>達成度</span></div><div><b>${streak()}日</b><span>連続</span></div></div></div>
       <h2>友達 ${friends.length}人${studying?`　<span class="live">${studying}人が勉強中</span>`:''}</h2>
       ${friends.length?rows.map((p,i)=>`<div class="card person ${p.id===me.id?'mine':''}" ${p.id===me.id?'':`data-friend="${p.id}"`}>
@@ -178,11 +259,12 @@ window.loadFriends=async()=>{
       <div class="row" style="margin-top:12px"><input id="code" class="grow" maxlength="8" placeholder="友達のコードを入力"><button class="pri" id="add">追加</button></div></div>
       <button class="wide ghost" id="logout">ログアウト</button>`;
     box.querySelectorAll('[data-friend]').forEach(el=>el.onclick=()=>profile(rows.find(p=>p.id===el.dataset.friend)));
+    $('#rename').onclick=()=>nameForm(mine.name);
     $('#copy').onclick=()=>navigator.clipboard.writeText(code).then(()=>toast('コピーしました'),()=>toast('コピーできませんでした'));
     $('#avatar').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)await setAvatar(await square(f)).catch(fail)};
     if($('#noavatar'))$('#noavatar').onclick=()=>setAvatar(null);
     $('#share').onclick=()=>{const link=location.origin+location.pathname+'?invite='+code+'&openExternalBrowser=1';
-      location.href='https://line.me/R/share?text='+encodeURIComponent('Study yoooo! で一緒に勉強しよう！このリンクからLINEでログインすると友達になれるよ\n'+link)};
+      location.href='https://line.me/R/share?text='+encodeURIComponent('Study yoooo! で一緒に勉強しよう！このリンクからログインすると友達になれるよ\n'+link)};
     $('#add').onclick=async()=>{const{data,error}=await db.rpc('add_friend',{code:$('#code').value.trim().toUpperCase()});
       if(error)return fail(error);toast(data?'友達を追加しました':'コードが見つかりません');if(data)loadFriends()};
     $('#logout').onclick=async()=>{await db.from('study_status').delete().eq('user_id',me.id);await stopPush().catch(console.error);await db.auth.signOut();location.reload()};
@@ -245,10 +327,15 @@ async function groupInfo(group){
   try{
     const list=await members(group.id),{people}=await friendList();
     const others=people.filter(p=>p.id!==me.id&&!list.some(x=>x.id===p.id));
-    sheet(`<h2>${esc(group.name)}</h2><label>メンバー（${list.length}人）</label>${list.map(p=>`<div class="row pickrow">${av(p)}<span>${esc(p.name)}</span></div>`).join('')}
+    /* update4.sql を実行する前や、それより前に作ったグループには作成者がいない */
+    const owner=(await db.from('groups').select('owner').eq('id',group.id).maybeSingle()).data?.owner;
+    sheet(`<h2>${esc(group.name)}</h2><label>メンバー（${list.length}人）</label>${list.map(p=>`<div class="row pickrow">${av(p)}<span class="grow">${esc(p.name)}${p.id===owner?' <span class="tag">作成者</span>':''}</span>${owner===me.id&&p.id!==me.id?`<button class="ghost warn" data-kick="${p.id}">退会させる</button>`:''}</div>`).join('')}
       ${others.length?`<label>友達を追加</label>${checks(others)}<button class="wide pri" id="gadd">追加</button>`:''}<button class="wide warn" id="gleave">グループを抜ける</button>`);
     $('#gadd')?.addEventListener('click',async()=>{const m=picked();if(!m.length)return;
       const{error}=await db.rpc('add_members',{gid:group.id,members:m});if(error)return fail(error);dlg.close();toast('追加しました')});
+    dlg.querySelectorAll('[data-kick]').forEach(b=>b.onclick=async()=>{const p=list.find(x=>x.id===b.dataset.kick);
+      if(!confirm(`${p.name}さんをグループから退会させますか？`))return;
+      const{error}=await db.rpc('remove_member',{gid:group.id,target:p.id});if(error)return fail(error);toast('退会させました');groupInfo(group)});
     $('#gleave').onclick=async()=>{if(!confirm('グループを抜けますか？'))return;
       const{error}=await db.rpc('leave_group',{gid:group.id});if(error)return fail(error);dlg.close();chatWith=null;render()};
   }catch(e){fail(e)}
@@ -347,7 +434,10 @@ async function openChat(chat){
 async function onLogin(user){
   me=user;
   const m=user.user_metadata||{};
-  check(await db.from('profiles').upsert({id:me.id,name:(m.name||m.full_name||'ななし').slice(0,30)}));
+  /* 名前は最初の1回だけ登録する（自分で変えた名前を上書きしない） */
+  check(await db.from('profiles').upsert({id:me.id,name:(m.name||m.full_name||'ななし').slice(0,30)},{onConflict:'id',ignoreDuplicates:true}));
+  welcomed();closeWelcome();
+  isAdmin=(await db.rpc('is_admin')).data===true;
   const row=check(await db.from('user_data').select('*').eq('user_id',me.id).maybeSingle());
   const other=S.owner&&S.owner!==me.id;
   if(row&&(other||Date.parse(row.updated_at)>S.updatedAt))S={...initial(),...row.data};
@@ -360,6 +450,7 @@ async function onLogin(user){
 }
 
 if(C.SUPABASE_URL){
+  showWelcome();checkGoogle();
   const s=document.createElement('script');
   s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
   s.onload=async()=>{
@@ -370,6 +461,8 @@ if(C.SUPABASE_URL){
     if(data.session){authError='';await onLogin(data.session.user).catch(e=>{me=null;authError='データの読み込みに失敗: '+e.message})}
     else if(!authError&&q.get('code'))authError='ログインを完了できませんでした。同じブラウザ（またはアプリ）で、もう一度押してください。';
     render();
+    if(await loadNews().catch(()=>false)&&window.newsUnread&&!$('#welcome')&&!dlg.open)newsSheet();
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadNews().catch(console.error)});
   };
   s.onerror=()=>{authError='ログイン用の部品を読み込めませんでした。通信を確認して再読み込みしてください。';render()};
   document.head.append(s);

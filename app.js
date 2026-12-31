@@ -75,6 +75,7 @@ const ICON={
   crown:svg('<path d="M4 18L3 7l5 4 4-6 4 6 5-4-1 11zM4 21h16"/>'),
   camera:svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'),chat:svg('<path d="M4 5h16v11H10l-5 4v-4H4z"/>'),
   send:svg('<path d="M4 12l16-8-6 17-3-7z"/><path d="M11 14l9-10"/>'),
+  news:svg('<path d="M3 10v4h4l9 5V5l-9 5zM19 9a4 4 0 0 1 0 6"/>'),
   help:svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>'),
   group:svg('<circle cx="12" cy="8" r="3"/><circle cx="5" cy="10" r="2.2"/><circle cx="19" cy="10" r="2.2"/><path d="M7 19c0-3 2.2-5 5-5s5 2 5 5M2 18c0-2 1.3-3.5 3.5-3.5M22 18c0-2-1.3-3.5-3.5-3.5"/>'),
   bell:svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
@@ -93,7 +94,7 @@ function applyTheme(){
 function render(){
   applyTheme();
   $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><span>${ICON[k]}${k==='chat'&&window.unreadCount?`<em class="dot">${window.unreadCount}</em>`:''}</span>${n}</button>`).join('');
-  $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[1]}</h1><div class="row"><button class="iconbtn" data-act="guide" aria-label="使い方">${ICON.help}</button><button class="iconbtn" data-act="settings" aria-label="設定">${ICON.gear}</button></div>`;
+  $('#head').innerHTML=`<h1>${TABS.find(t=>t[0]===tab)[1]}</h1><div class="row"><button class="iconbtn ${window.newsUnread?'new':''}" data-act="news" aria-label="お知らせ">${ICON.news}</button><button class="iconbtn" data-act="guide" aria-label="使い方">${ICON.help}</button><button class="iconbtn" data-act="settings" aria-label="設定">${ICON.gear}</button></div>`;
   $('#view').innerHTML=VIEWS[tab]();
   if(tab==='friend'||tab==='chat')window.loadFriends?.();
   if(tab==='week')setupGrid();
@@ -428,6 +429,7 @@ document.addEventListener('click',ev=>{
     case'editExam':examForm(S.exams.find(x=>x.id===id));break;
     case'settings':settings();break;
     case'guide':guide();break;
+    case'news':window.openNews?.();break;
     case'segExam':examSeg='exam';render();break;
     case'segCard':examSeg='card';render();break;
     case'addDeck':deckForm();break;
@@ -525,8 +527,8 @@ function installSteps(){
     :'<ol><li>ブラウザの<b>メニュー</b>（︙）を開く</li><li><b>ホーム画面に追加</b>または<b>アプリをインストール</b>を選ぶ</li></ol>';
 }
 function askInstall(){
-  if(standalone()||dlg.open)return;
-  dlg.innerHTML=`<h2>ホーム画面にアプリを追加しますか？</h2><p class="sub">アイコンから開けるようになり、通知も受け取れます。追加したアプリでは、もう一度LINEでログインしてください。</p>
+  if(standalone()||dlg.open||$('#welcome'))return;
+  dlg.innerHTML=`<h2>ホーム画面にアプリを追加しますか？</h2><p class="sub">アイコンから開けるようになり、通知も受け取れます。追加したアプリでは、もう一度ログインしてください。</p>
    <div id="steps"></div><div class="row"><button class="wide" data-i="no">あとで</button><button class="wide pri" data-i="yes">追加する</button></div>`;
   dlg.onclick=async e=>{const a=e.target.closest('[data-i]')?.dataset.i;if(!a)return;
     if(a==='yes'){
@@ -544,9 +546,9 @@ function guide(){
    ['勉強する・記録する','「今日」タブで、終わった予定は丸いチェックを押します。三角ボタンでタイマーが始まり、時間が記録されます。途中で記録すると%が表示され、「残りをやる」で続きができます。'],
    ['テスト・暗記カード','「テスト」タブで定期試験・小テスト・模試の日を登録します。終わったら押して点数を入力。「暗記カード」で問題と答えを作って覚えられます。'],
    ['記録を見る','「記録」タブで達成度、教科のバランス、成績の推移、バッジを確認できます。'],
-   ['マイページ','「マイページ」タブでLINEログインし、「LINEで招待する」か招待コードで友達を追加します。アイコンもここで変えられます。'],
-   ['チャットとグループ','「チャット」タブで友達とやり取りします。「グループを作る」で複数人のチャットも。自分のメッセージを押すと送信を取り消せます。相手が読むと「既読」が付きます。'],
-   ['通知','ホーム画面に追加したアプリで、歯車（設定）から通知をオンにします。予定の開始時刻とメッセージが届きます。通知にはLINEログインが必要です。'],
+   ['マイページ','「マイページ」タブでログインし、「LINEで招待する」か招待コードで友達を追加します。名前とアイコンもここで変えられます。'],
+   ['チャットとグループ','「チャット」タブで友達とやり取りします。「グループを作る」で複数人のチャットも。自分のメッセージを押すと送信を取り消せます。相手が読むと「既読」が付きます。グループを作った人は、メンバーを退会させることもできます。'],
+   ['通知','ホーム画面に追加したアプリで、歯車（設定）から通知をオンにします。予定の開始時刻とメッセージが届きます。通知にはログインが必要です。'],
    ['ホーム画面に追加',installSteps()]];
   dlg.onclick=null;
   dlg.innerHTML=`<h2>使い方</h2>${sec.map(([t,b])=>`<details><summary>${t}</summary><div>${b}</div></details>`).join('')}<button class="wide" id="gclose">閉じる</button>`;
