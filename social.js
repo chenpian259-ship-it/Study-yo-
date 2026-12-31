@@ -108,7 +108,7 @@ const errBox=()=>authError?`<div class="card" style="border:2px solid #ef4444"><
 window.friendView=()=>{
   if(!C.SUPABASE_URL)return '<div class="card"><b>友達機能は準備中です</b><p class="sub">LINEログインを使うには、README の手順で設定してください。予定や成績の機能は今のまま使えます。</p></div>';
   if(!db)return errBox()+'<div class="card sub">読み込み中…（オフラインでは使えません）</div>';
-  if(!me)return errBox()+(invite()?'<div class="card"><b>友達から招待が届いています</b><p class="sub">LINEでログインすると友達になれます。</p></div>':'')+'<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button><p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
+  if(!me)return errBox()+(invite()?'<div class="card"><b>友達から招待が届いています</b><p class="sub">LINEでログインすると友達になれます。</p></div>':'')+'<div class="card"><p>LINEでログインすると、友達と今週の達成度を競ったり、勉強の質問を送り合えます。</p><button class="line wide" id="login">LINEでログイン</button>'+(standalone()?'<p class="sub">次の画面では、LINEに登録したメールアドレスとパスワード、またはQRコードでログインしてください。</p>':'')+'<p class="sub">友達に見えるのは、名前・アイコン・今週の勉強時間と達成度だけです。テストの点数は見えません。</p></div>';
   return '<div id="social" class="card sub">読み込み中…</div>';
 };
 
@@ -146,7 +146,9 @@ window.loadFriends=async()=>{
   clearInterval(timer);
   if(!db)return;
   const login=$('#login');
-  if(login){login.onclick=async()=>{const{error}=await db.auth.signInWithOAuth({provider:'custom:line',options:{redirectTo:location.origin+location.pathname,scopes:'openid profile'}});if(error){authError=error.message;render()}};return}
+  if(login){login.onclick=async()=>{const{error}=await db.auth.signInWithOAuth({provider:'custom:line',options:{redirectTo:location.origin+location.pathname,scopes:'openid profile',
+    /* ホーム画面のアプリでは、LINEアプリに切り替わるとSafariに戻ってログインできないので、自動ログインを切る */
+    queryParams:standalone()?{disable_auto_login:'true'}:{}}});if(error){authError=error.message;render()}};return}
   if(!me||!ready)return;
   try{
     if(tab==='chat')return await(chatWith?openChat(chatWith):loadChats());
