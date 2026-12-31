@@ -104,3 +104,8 @@ button.warn{color:#ef4444}
 .person .rank{position:absolute;left:-6px;top:-6px;width:24px;height:24px;font-size:12px}
 .col[data-col="-1"]{background-color:color-mix(in srgb,var(--accent) 7%,transparent)}
 .block small[hidden]{display:none}
+/* 途中まで進んだ予定 */
+.chk.part{position:relative;background:conic-gradient(var(--accent) calc(var(--p)*1%),var(--line) 0);color:var(--accent)}
+.chk.part::before{content:'';position:absolute;inset:4px;border-radius:50%;background:var(--card)}.chk.part svg{position:relative}
+.prog{margin-top:8px;font-size:13px;color:var(--accent)}
+.rest{display:flex;align-items:center;justify-content:center;gap:6px;margin:8px 0 0}.rest svg{width:18px;height:18px}

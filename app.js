@@ -101,11 +101,15 @@ function render(){
 
 function taskCard(t,date,editable){
   const s=subj(t.subject),done=date&&isDone(date,t.id);
+  const got=date&&!done?partialMin(date,t.id):0,pct=got?Math.min(99,Math.round(got/t.min*100)):0;
   return `<div class="card task ${done?'done':''}" style="--c:${esc(s.color)}"><div class="row">
   <div class="grow" ${editable?`data-act="editTask" data-id="${t.id}"`:''}><div class="name"><b>${esc(s.name)}</b> ${esc(t.book)}</div>
   <div class="sub">${esc(t.start)}〜 ・ ${hm(t.min)}${t.note?' ・ '+esc(t.note):''}${t.date?' ・ この日だけ':t.day===-1?' ・ 毎日':''}</div></div>
-  ${date&&!done?`<button class="play" data-act="timer" data-id="${t.id}" aria-label="タイマー開始">${ICON.play}</button>`:''}
-  ${date?`<button class="chk" data-act="check" data-id="${t.id}" aria-label="完了">${ICON.check}</button>`:'<span class="sub">編集 ›</span>'}</div></div>`;
+  ${date&&!done&&!got?`<button class="play" data-act="timer" data-id="${t.id}" aria-label="タイマー開始">${ICON.play}</button>`:''}
+  ${got?`<button class="chk part" data-act="partial" data-id="${t.id}" style="--p:${pct}" aria-label="${pct}%">${ICON.check}</button>`
+    :date?`<button class="chk" data-act="check" data-id="${t.id}" aria-label="完了">${ICON.check}</button>`:'<span class="sub">編集 ›</span>'}</div>
+  ${got?`<div class="row prog"><div class="bar grow"><i style="width:${pct}%"></i></div><b>${pct}%</b></div>
+   <button class="wide rest" data-act="timer" data-id="${t.id}">${ICON.play}残りをやる（あと${hm(t.min-got)}）</button>`:''}</div>`;
 }
 
 const VIEWS={
@@ -411,7 +415,8 @@ document.addEventListener('click',ev=>{
     case'weekList':weekMode='list';render();break;
     case'addToday':weekDay=new Date().getDay();taskForm();break;
     case'addDaily':weekDay=-1;taskForm();break;
-    case'timer':{const t=tasksOn(d).find(x=>x.id===id);if(t)startTimer({taskId:t.id,subject:t.subject,label:t.book,min:t.min});break}
+    case'timer':{const t=tasksOn(d).find(x=>x.id===id);if(t)startTimer({taskId:t.id,subject:t.subject,label:t.book,min:Math.max(1,t.min-partialMin(d,id))});break}
+    case'partial':{const t=tasksOn(d).find(x=>x.id===id);if(t)partialMenu(t,d);break}
     case'freeTimer':form('タイマー勉強',`<label>教科<select name="subject">${subjectOptions()}</select></label><label>目標時間（分）<input type="number" name="min" value="25" min="1" max="600" required></label>`,
       f=>{startTimer({subject:f.get('subject'),label:'自由学習',min:+f.get('min')})});break;
     case'addTodo':todoForm();break;
@@ -435,6 +440,20 @@ document.addEventListener('click',ev=>{
     case'studyAll':study(true);break;
   }
 });
+/* 途中まで進んだ予定 */
+function partialMenu(t,d){
+  const got=partialMin(d,t.id);
+  dlg.onclick=null;
+  dlg.innerHTML=`<h2>${esc(subj(t.subject).name)} ${esc(t.book)}</h2><p class="sub">${hm(got)} / ${hm(t.min)}</p>
+  <button class="wide pri" data-m="rest">残りをやる（あと${hm(t.min-got)}）</button><button class="wide" data-m="all">100%にする</button><button class="wide warn" data-m="reset">記録を消す</button><button class="wide ghost" data-m="close">閉じる</button>`;
+  dlg.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const m=b.dataset.m,log=S.log[d];
+    if(m==='reset'){if(!confirm('この予定の今日の記録を消しますか？'))return;Object.keys(log).filter(k=>k.startsWith(`p:${t.id}:`)).forEach(k=>delete log[k]);save();render()}
+    dlg.close();
+    if(m==='rest')startTimer({taskId:t.id,subject:t.subject,label:t.book,min:Math.max(1,t.min-got)});
+    if(m==='all'){log[t.id]=Math.max(0,t.min-got);if(dayStat(d).all){confetti();toast('今日の予定を全部達成！')}save();render()}
+  });
+  dlg.showModal();
+}
 function todoForm(old){
   const t=old||{title:'',subject:S.subjects[0]?.id,due:addDays(today(),1)};
   form(old?'提出物を編集':'提出物を追加',`<label>内容<input name="title" value="${esc(t.title)}" required maxlength="60" placeholder="例：数学ワーク p.20-35"></label>
@@ -461,7 +480,7 @@ function drawTimer(){
    <div class="row"><button data-t="pause"></button><button class="pri" data-t="end">終了して記録</button><button data-t="quit">やめる</button></div>`;
   el.querySelector('.ring').style.setProperty('--p',Math.min(100,sec/(T.min*60)*100));
   el.querySelector('.ring b').textContent=`${left<0?'+':''}${String(Math.floor(a/60)).padStart(2,'0')}:${String(a%60).padStart(2,'0')}`;
-  el.querySelector('p').textContent=left<=0?'目標達成！':T.since?'集中中…':'一時停止中';
+  el.querySelector('p').textContent=left<=0?'目標達成！':T.since?'集中してる...':'一時停止中';
   el.querySelector('[data-t=pause]').textContent=T.since?'一時停止':'再開';
 }
 function endTimer(){
@@ -470,7 +489,10 @@ function endTimer(){
   const log=S.log[T.date]||={},task=T.taskId&&tasksOn(T.date).find(x=>x.id===T.taskId);
   if(task&&!(task.id in log)&&partialMin(T.date,task.id)+m>=task.min)log[task.id]=m;
   else log[`p:${T.taskId||'@'+T.subject}:${uid()}`]=m;
-  T=null;saveT();save();drawTimer();render();window.onTimer?.();toast(`${hm(m)}を記録しました！`);
+  let msg=`${hm(m)}を記録しました！`;
+  if(task){if(task.id in log){msg=`100%達成！ +${hm(m)}`;if(dayStat(T.date).all){confetti();msg='今日の予定を全部達成！'}}
+    else msg=`${Math.min(99,Math.round(partialMin(T.date,task.id)/task.min*100))}%まで進みました`}
+  T=null;saveT();save();drawTimer();render();window.onTimer?.();toast(msg);
 }
 document.addEventListener('click',e=>{
   const k=e.target.closest('[data-t]')?.dataset.t;if(!k||!T)return;
@@ -519,7 +541,7 @@ function askInstall(){
 function guide(){
   const sec=[
    ['予定を入れる','「週間」タブの表で空いている所を押すと予定を追加できます。ブロックはドラッグで曜日や時間を移動、押すと編集・複製・削除。一度入れると毎週自動で出ます。左端の「毎日」の列に置くと、全部の曜日の予定になります。今日だけの予定は「今日」タブから。'],
-   ['勉強する・記録する','「今日」タブで、終わった予定は丸いチェックを押します。三角ボタンでタイマーが始まり、時間が記録されます。'],
+   ['勉強する・記録する','「今日」タブで、終わった予定は丸いチェックを押します。三角ボタンでタイマーが始まり、時間が記録されます。途中で記録すると%が表示され、「残りをやる」で続きができます。'],
    ['テスト・暗記カード','「テスト」タブで定期試験・小テスト・模試の日を登録します。終わったら押して点数を入力。「暗記カード」で問題と答えを作って覚えられます。'],
    ['記録を見る','「記録」タブで達成度、教科のバランス、成績の推移、バッジを確認できます。'],
    ['マイページ','「マイページ」タブでLINEログインし、「LINEで招待する」か招待コードで友達を追加します。アイコンもここで変えられます。'],
