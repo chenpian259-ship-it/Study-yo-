@@ -50,3 +50,6 @@ SQL Editor で `update2.sql` を実行
 ## 8. Googleログイン
 1. Google Cloud で OAuth クライアント（ウェブアプリケーション）を作成。承認済みのリダイレクトURI: `https://wwrgiguquhktjnusfhee.supabase.co/auth/v1/callback`
 2. Supabase の Authentication → Providers → Google に Client ID と Client Secret を入力して有効化（Secret は GitHub に書かない）
+
+## 9. 利用者の人数（管理者）
+SQL Editor で `update5.sql` を実行すると、管理者の「マイページ」に人数が表示されます。

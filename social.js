@@ -240,6 +240,7 @@ window.loadFriends=async()=>{
     /* update2.sql を実行する前はこの表がないので、空として扱う */
     const now=(await db.from('study_status').select('*').in('user_id',ids).gt('until',new Date().toISOString())).data||[];
     const rows=people.map(p=>({...p,s:stats.find(s=>s.user_id===p.id)||{done_min:0,rate:0},now:now.find(n=>n.user_id===p.id)})).sort((a,b)=>b.s.done_min-a.s.done_min);
+    const admin=isAdmin?await db.rpc('admin_stats'):null;
     const box=$('#social');if(!box||tab!=='friend')return;
     box.className='';
     const studying=rows.filter(p=>p.now&&p.id!==me.id).length;
@@ -257,6 +258,8 @@ window.loadFriends=async()=>{
       <h2>友達を追加</h2><div class="card"><button class="wide line" id="share">LINEで招待する</button>
       <div class="row"><div class="grow"><div class="sub">あなたの招待コード</div><b class="pcode">${esc(code)}</b></div><button id="copy">コピー</button></div>
       <div class="row" style="margin-top:12px"><input id="code" class="grow" maxlength="8" placeholder="友達のコードを入力"><button class="pri" id="add">追加</button></div></div>
+      ${admin?`<h2>利用者（管理者だけに表示）</h2><div class="card">${admin.data?`<div class="stats"><div><b>${admin.data.total}人</b><span>登録者</span></div><div><b>${admin.data.today}人</b><span>今日使った</span></div><div><b>${admin.data.week}人</b><span>7日以内</span></div></div>
+      <p class="sub">30日以内に使った人：${admin.data.month}人　／　この7日の新規：${admin.data.new7}人<br>ログインした人だけを数えています。</p>`:'<p class="sub">update5.sql を実行すると表示されます。</p>'}</div>`:''}
       <button class="wide ghost" id="logout">ログアウト</button>`;
     box.querySelectorAll('[data-friend]').forEach(el=>el.onclick=()=>profile(rows.find(p=>p.id===el.dataset.friend)));
     $('#rename').onclick=()=>nameForm(mine.name);
@@ -438,6 +441,9 @@ async function onLogin(user){
   check(await db.from('profiles').upsert({id:me.id,name:(m.name||m.full_name||'ななし').slice(0,30)},{onConflict:'id',ignoreDuplicates:true}));
   welcomed();closeWelcome();
   isAdmin=(await db.rpc('is_admin')).data===true;
+  /* 最終利用日を記録（update5.sql を実行する前は何もしない） */
+  db.rpc('ping').then(()=>{});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me)db.rpc('ping').then(()=>{})});
   const row=check(await db.from('user_data').select('*').eq('user_id',me.id).maybeSingle());
   const other=S.owner&&S.owner!==me.id;
   if(row&&(other||Date.parse(row.updated_at)>S.updatedAt))S={...initial(),...row.data};
